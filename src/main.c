@@ -1880,7 +1880,9 @@ static void render_ui(cairo_t *cr, AppState *st) {
                 cairo_fill(cr);
             } else if (hovered) {
                 rounded_rect(cr, ir.x, ir.y, ir.w, ir.h, is_list_view ? 7.0 : 8.0);
-                set_hover_tint(cr, th, is_list_view ? 0.075 : 0.095, is_list_view ? 0.05 : 0.065);
+                cairo_set_source_rgba(cr, th->accent.r, th->accent.g, th->accent.b,
+                                      th->is_light ? (is_list_view ? 0.12 : 0.15)
+                                                   : (is_list_view ? 0.14 : 0.17));
                 cairo_fill(cr);
             }
 
