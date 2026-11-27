@@ -1742,7 +1742,7 @@ static void render_ui(cairo_t *cr, AppState *st) {
     cairo_rectangle(cr, PX, PY + SEARCH_H - (search_focus ? 1.5 : 1.0), PANEL_W, search_focus ? 1.5 : 1.0);
     cairo_fill(cr);
 
-    /* ==================== Row 2: Clean Underline Main Tab Strip ==================== */
+    /* ==================== Row 2: Solid Accent Pill Main Tab Strip ==================== */
     double tab_bot_y = PY + SEARCH_H + TABBAR_H;
     set_color(cr, th->divider);
     cairo_rectangle(cr, PX, tab_bot_y - 1.0, PANEL_W, 1.0);
@@ -1750,15 +1750,22 @@ static void render_ui(cairo_t *cr, AppState *st) {
 
     for (int i = 0; i < TAB_COUNT; i++) {
         Rect tr = st->tab_rects[i];
+        Rect pill = { tr.x + 1.0, tr.y + 6.0, tr.w - 2.0, tr.h - 12.0 };
         bool active = (!is_search_active(st) && (int)st->tab == i);
         bool hovered = (!any_modal && st->hover_tab == i);
-        draw_text_centered(cr, active ? f_tab_b : f_tab, MAIN_TAB_NAMES[i], tr,
-                           active ? th->text : (hovered ? th->text_sub : th->text_muted), false);
         if (active) {
-            /* Single restrained accent bar resting on divider */
-            rounded_rect(cr, tr.x + 8, tab_bot_y - 2.0, tr.w - 16, 2.0, 1.0);
+            rounded_rect(cr, pill.x, pill.y, pill.w, pill.h, 7.0);
             set_color(cr, th->accent);
             cairo_fill(cr);
+            draw_text_centered(cr, f_tab_b, MAIN_TAB_NAMES[i], pill, th->accent_text, false);
+        } else {
+            if (hovered) {
+                rounded_rect(cr, pill.x, pill.y, pill.w, pill.h, 7.0);
+                set_hover_tint(cr, th, 0.08, 0.055);
+                cairo_fill(cr);
+            }
+            draw_text_centered(cr, f_tab, MAIN_TAB_NAMES[i], pill,
+                               hovered ? th->text_sub : th->text_muted, false);
         }
     }
 
@@ -1798,12 +1805,18 @@ static void render_ui(cairo_t *cr, AppState *st) {
         snprintf(info, sizeof(info), "自定义短语（%d）", st->phrase_count);
         draw_text_left(cr, f_sub, info, PX + PAD_X, sub_y, 220, th->text_muted);
 
-        /* + 添加 flat solid button */
+        /* + 添加 restrained tinted secondary action (main tab owns solid accent) */
         Rect ar = st->add_phrase_rect;
         rounded_rect(cr, ar.x, ar.y, ar.w, ar.h, 6);
-        set_color(cr, st->hover_add_phrase ? th->accent_hi : th->accent);
-        cairo_fill(cr);
-        draw_text_centered(cr, f_sub_b, "+ 添加", ar, th->accent_text, false);
+        if (st->hover_add_phrase) {
+            set_color(cr, th->accent);
+            cairo_fill(cr);
+            draw_text_centered(cr, f_sub_b, "+ 添加", ar, th->accent_text, false);
+        } else {
+            set_color(cr, th->accent_soft);
+            cairo_fill(cr);
+            draw_text_centered(cr, f_sub_b, "+ 添加", ar, th->accent, false);
+        }
 
         /* 编辑文件 quiet ghost button */
         Rect er = st->edit_phrase_rect;
@@ -1825,16 +1838,8 @@ static void render_ui(cairo_t *cr, AppState *st) {
             bool active = (i == cur_sub);
             bool hovered = (!any_modal && i == st->hover_sub);
             if (active) {
-                rounded_rect(cr, sbr.x, sbr.y, sbr.w, sbr.h, 6);
-                set_hover_tint(cr, th, 0.09, 0.065);
-                cairo_fill(cr);
                 draw_text_centered(cr, f_sub_b, cats[i].name, sbr, th->text, false);
             } else {
-                if (hovered) {
-                    rounded_rect(cr, sbr.x, sbr.y, sbr.w, sbr.h, 6);
-                    set_hover_tint(cr, th, 0.05, 0.04);
-                    cairo_fill(cr);
-                }
                 draw_text_centered(cr, f_sub, cats[i].name, sbr,
                                    hovered ? th->text_sub : th->text_muted, false);
             }
