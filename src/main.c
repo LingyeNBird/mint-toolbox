@@ -25,7 +25,9 @@
 
 #include "items.h"
 
+#ifndef APP_VERSION
 #define APP_VERSION       "1.4.0"
+#endif
 
 /* Runtime IPC paths */
 #define PID_FILE          "/tmp/mint-toolbox.pid"

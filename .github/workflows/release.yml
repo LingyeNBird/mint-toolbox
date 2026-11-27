@@ -1,0 +1,204 @@
+# Builds Linux binaries (amd64 & arm64) and runtime assets; optionally publishes a GitHub Release.
+# Manual run: Actions -> "Build and release" -> Run workflow.
+# Push / PR to main runs build & glyph audit only (never publishes a release).
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version: three numbers without the v, e.g. 1.4.0"
+        required: true
+        type: string
+      release:
+        description: "Publish a GitHub release (off: only build)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.version || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      do_release: ${{ steps.ver.outputs.do_release }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve and validate version
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            ver="${{ inputs.version }}"
+            n='(0|[1-9][0-9]*)'
+            if ! [[ "$ver" =~ ^$n\.$n\.$n$ ]]; then
+              echo "::error::Version must be X.Y.Z without the v and without leading zeros (got \"$ver\")"
+              exit 1
+            fi
+            do_rel="${{ inputs.release }}"
+          else
+            ver=$(sed -n 's/^#define APP_VERSION[[:space:]]*"\([^"]*\)".*/\1/p' src/main.c | head -n 1)
+            ver="${ver:-0.0.0-dev}"
+            do_rel="false"
+          fi
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "do_release=$do_rel" >> "$GITHUB_OUTPUT"
+          echo "Resolved version=$ver do_release=$do_rel"
+
+      - name: Check existing release and tag
+        if: steps.ver.outputs.do_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver="${{ steps.ver.outputs.version }}"
+          if gh release view "v$ver" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release v$ver already exists"
+            exit 1
+          fi
+          bash .github/scripts/tag.sh --check "$ver" "$GITHUB_SHA"
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-22.04
+            run_audit: true
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            run_audit: false
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc make pkg-config libx11-dev libcairo2-dev libpango1.0-dev libxtst6 \
+            fonts-noto-color-emoji fonts-wqy-microhei fontconfig curl xz-utils
+
+      - name: Install Symbols Nerd Font for glyph audit
+        if: matrix.run_audit
+        run: |
+          mkdir -p "$HOME/.local/share/fonts/NerdFontsSymbolsOnly"
+          curl -fsSL https://github.com/ryanoasis/nerd-fonts/releases/latest/download/NerdFontsSymbolsOnly.tar.xz \
+            | tar -xJ -C "$HOME/.local/share/fonts/NerdFontsSymbolsOnly"
+          fc-cache -f
+
+      - name: Build mint-toolbox (${{ matrix.arch }})
+        run: |
+          set -euo pipefail
+          make VERSION="${{ needs.prepare.outputs.version }}"
+          ./mint-toolbox --version
+          mkdir -p out
+          cp mint-toolbox "out/mint-toolbox-linux-${{ matrix.arch }}"
+          strip "out/mint-toolbox-linux-${{ matrix.arch }}" || true
+          ls -lh "out/mint-toolbox-linux-${{ matrix.arch }}"
+
+      - name: Run full glyph audit
+        if: matrix.run_audit
+        run: make audit
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mint-toolbox-linux-${{ matrix.arch }}
+          path: out/mint-toolbox-linux-${{ matrix.arch }}
+          if-no-files-found: error
+
+  package:
+    needs: [prepare, build]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mint-toolbox-linux-*
+          path: out
+          merge-multiple: true
+
+      - name: Package runtime assets and checksums
+        run: |
+          set -euo pipefail
+          chmod +x out/mint-toolbox-linux-*
+          tar -czf out/mint-toolbox-assets.tar.gz \
+            lua examples rime themes plum LICENSE README.md
+          cd out
+          sha256sum mint-toolbox-linux-* mint-toolbox-assets.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mint-toolbox-${{ needs.prepare.outputs.version }}
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    needs: [prepare, package]
+    if: needs.prepare.outputs.do_release == 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: mint-toolbox-${{ needs.prepare.outputs.version }}
+          path: out
+
+      - name: Create and push the tag
+        id: tag
+        run: bash .github/scripts/tag.sh "$VERSION" "$GITHUB_SHA"
+
+      - name: Write the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash .github/scripts/notes.sh "$VERSION" "$GITHUB_SHA" "$GITHUB_REPOSITORY" > notes.md
+          cat notes.md
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(bash .github/scripts/releases.sh latest "$VERSION" "$GITHUB_REPOSITORY")
+          gh release create "v$VERSION" out/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --latest="$latest" \
+            --title "Mint Toolbox $VERSION" \
+            --notes-file notes.md
+
+      - name: Undo the tag after a failure
+        if: (failure() || cancelled()) && steps.tag.outputs.created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$VERSION"
+          if draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$draft" != true ]; then
+              echo "::warning::Release $tag was published; keeping its tag"
+              exit 0
+            fi
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes
+          fi
+          git push origin ":refs/tags/$tag"
+          echo "Deleted tag $tag"

@@ -7,6 +7,7 @@
 
 <p>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-1cc883?style=flat-square" alt="MIT License" /></a>
+  <a href="https://github.com/LingyeNBird/mint-toolbox/actions/workflows/release.yml"><img src="https://github.com/LingyeNBird/mint-toolbox/actions/workflows/release.yml/badge.svg" alt="Build and release" /></a>
   <img src="https://img.shields.io/badge/Language-Pure%20C11-2a302e?style=flat-square" alt="Pure C11" />
   <img src="https://img.shields.io/badge/IME-Fcitx5%20%2B%20Rime-2a302e?style=flat-square" alt="Fcitx5 + Rime" />
   <img src="https://img.shields.io/badge/Platform-Linux%20X11%20%2F%20WSLg-2a302e?style=flat-square" alt="Linux X11 / WSLg" />
@@ -65,22 +66,28 @@
 
 ## 快速安装
 
-### 1. 一键编译并安装
+### 方式一：让 AI 助手自动安装并挂载到你的 Rime 方案（最省心）
 
-```bash
-git clone https://github.com/<your-username>/mint-toolbox.git
-cd mint-toolbox
-./install.sh
+因为每个人的 Rime 输入方案与 `*.custom.yaml` 结构不同，本仓库内置了跨 Agent 通用的安装 Skill：[skills/install-mint-toolbox/SKILL.md](skills/install-mint-toolbox/SKILL.md)。直接把下面这句话发给你的 AI 编程助手（Antigravity / Claude Code / Codex / Cursor 等），它会自动安装程序、识别你当前启用的 Rime 方案、安全合并配置并重载生效：
 
-# 如需同时安装配套的 Fcitx5 碧月青 ClassicUI 皮肤：
-# ./install.sh --with-fcitx5-theme
+```text
+请阅读 https://raw.githubusercontent.com/LingyeNBird/mint-toolbox/main/skills/install-mint-toolbox/SKILL.md 并帮我安装配置 Mint Toolbox，自动识别我当前的 Fcitx5-Rime 输入方案完成挂载并重新部署。
 ```
 
-脚本会编译并安装 `mint-toolbox` 到 `~/.local/bin/mint-toolbox`，复制 Lua 脚本至 Rime 用户目录 `lua/`，并生成默认配置 `~/.config/mint-toolbox/config.ini`。
+### 方式二：从 GitHub Releases 一键下载预编译版
 
-### 2. 挂载到你的 Rime 方案
+```bash
+curl -fsSL https://raw.githubusercontent.com/LingyeNBird/mint-toolbox/HEAD/install.sh | bash
 
-将以下 2 行合并到当前使用方案的 `*.custom.yaml`（如 `rime_mint.custom.yaml` 或 `rime_ice.custom.yaml`，完整示例见 [rime/schema.custom.yaml.example](rime/schema.custom.yaml.example)）：
+# 如需同时安装配套的 Fcitx5 碧月青 ClassicUI 皮肤：
+# curl -fsSL https://raw.githubusercontent.com/LingyeNBird/mint-toolbox/HEAD/install.sh | MINT_TOOLBOX_WITH_THEME=1 bash
+```
+
+脚本会自动校验 SHA256，安装预编译二进制到 `~/.local/bin/mint-toolbox`，复制 Lua 脚本至 Rime 用户目录 `lua/`，并生成默认配置 `~/.config/mint-toolbox/config.ini`。
+
+### 挂载到你的 Rime 方案
+
+如果采用手动安装，将以下 2 行合并到当前使用方案的 `*.custom.yaml`（如 `rime_mint.custom.yaml` 或 `rime_ice.custom.yaml`，完整示例见 [rime/schema.custom.yaml.example](rime/schema.custom.yaml.example)）：
 
 ```yaml
 patch:
@@ -96,7 +103,7 @@ patch:
 保存后重新部署 Rime（例如执行 `fcitx5-remote -r`），输入 **`/`** 选中首位 **`🧰 打开薄荷工具箱`** 即可唤起浮窗。
 
 <details>
-<summary><strong>查看系统环境与编译依赖（Debian / Ubuntu · Arch · Fedora）</strong></summary>
+<summary><strong>从源码本地编译安装（<code>install-source.sh</code>）与各发行版依赖</strong></summary>
 
 - **运行要求**：X11 或 XWayland（含 WSLg），Fcitx5 + `fcitx5-rime` + `librime-plugin-lua`。
 
@@ -113,17 +120,24 @@ sudo dnf install gcc make pkgconfig libX11-devel cairo-devel pango-devel libXtst
 
 如发行版源未内置 Nerd Font，可从 [Nerd Fonts Releases](https://github.com/ryanoasis/nerd-fonts/releases) 下载 `NerdFontsSymbolsOnly.tar.xz` 解压至 `~/.local/share/fonts/` 并执行 `fc-cache -f`。
 
+```bash
+git clone https://github.com/LingyeNBird/mint-toolbox.git
+cd mint-toolbox
+./install-source.sh
+# 可选：./install-source.sh --with-fcitx5-theme
+```
+
 </details>
 
 <details>
-<summary><strong>方式二：通过 Rime 东风破（plum）安装 Lua 脚本</strong></summary>
+<summary><strong>方式三：通过 Rime 东风破（plum）安装 Lua 脚本</strong></summary>
 
 ```bash
 # 1. 编译安装可执行文件
 make && make install
 
 # 2. 通过 plum 安装 Rime Lua 桥接脚本
-bash rime-install <your-username>/mint-toolbox:plum/toolbox
+bash rime-install LingyeNBird/mint-toolbox:plum/toolbox
 ```
 
 </details>
