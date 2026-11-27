@@ -477,7 +477,7 @@ int main(void) {
 
     /* Layer 4 (Front-Bottom-Right): Dedicated Add-Phrase Modal */
     draw_window_png(cr, "assets/preview-modal.png", 1022, 464, 0.79, 0.95, 0.10);
-    draw_pill(cr, 1292, 850, 232, 26, "独立添加短语弹窗 · Tab 切栏", 0.24, 1);
+    draw_pill(cr, 1344, 850, 180, 26, "独立添加短语弹窗", 0.24, 1);
 
     /* Outer ultra-fine glass frame stroke */
     cairo_reset_clip(cr);

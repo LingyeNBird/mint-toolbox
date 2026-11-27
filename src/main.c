@@ -302,6 +302,7 @@ typedef struct {
     int hover_tab;
     int hover_sub;
     int hover_item;
+    int last_footer_item;
     int hover_del_idx;
     int flash_item;
     int flash_ticks;
@@ -861,6 +862,7 @@ static void run_search(AppState *st) {
     st->search_count = 0;
     st->scroll_y = 0;
     st->hover_item = -1;
+    st->last_footer_item = -1;
 
     char query[384];
     snprintf(query, sizeof(query), "%s%s", st->search_buf, st->input_preedit);
@@ -1327,9 +1329,6 @@ static void render_phrase_modal(cairo_t *cr, const AppState *st,
                        r2.x + 11, r2.y + 9, r2.w - 22, th->text_muted);
     }
 
-    /* Quiet keyboard hint on bottom-left */
-    draw_text_left(cr, f_lbl, "Tab 切换栏位", m.x + 22, m.y + m.h - 37, 140, th->text_muted);
-
     /* Action buttons: ghost Cancel + flat solid Save */
     Rect rc = st->modal_cancel_rect;
     if (st->hover_modal_cancel) {
@@ -1643,10 +1642,17 @@ static void render_ui(cairo_t *cr, AppState *st) {
     cairo_rectangle(cr, PX, fy, PANEL_W, 1);
     cairo_fill(cr);
 
-    if (!st->phrase_modal_open && st->hover_item >= 0) {
+    if (!st->phrase_modal_open && count > 0) {
+        if (st->hover_item >= 0 && st->hover_item < count) {
+            st->last_footer_item = st->hover_item;
+        }
+        int footer_idx = (st->hover_item >= 0 && st->hover_item < count)
+                         ? st->hover_item : st->last_footer_item;
+        if (footer_idx < 0 || footer_idx >= count) footer_idx = 0;
+
         const char *desc = NULL;
         ItemKind kind = KIND_SYMBOL;
-        const char *txt = get_item_info(st, st->hover_item, &desc, &kind);
+        const char *txt = get_item_info(st, footer_idx, &desc, &kind);
         if (txt) {
             char hint[384] = {0};
             if ((kind == KIND_TIME || kind == KIND_PHRASE) && desc) {
@@ -2251,6 +2257,7 @@ int main(int argc, char **argv) {
                     st.search_buf[0] = '\0';
                     st.input_preedit[0] = '\0';
                     st.search_count = 0;
+                    st.last_footer_item = -1;
                     set_input_mode(&st, INPUT_NONE);
                     need_redraw = true;
                     continue;
@@ -2269,6 +2276,7 @@ int main(int argc, char **argv) {
                 if (!is_search_active(&st) && st.tab == TAB_RECENT && st.recent_count > 0 && rect_contains(st.clear_rect, mx, my)) {
                     st.recent_count = 0;
                     st.hover_item = -1;
+                    st.last_footer_item = -1;
                     st.hover_clear = false;
                     st.scroll_y = 0;
                     save_recents(&st);
@@ -2300,6 +2308,7 @@ int main(int argc, char **argv) {
                         st.tab = (MainTab)i;
                         st.scroll_y = 0;
                         st.hover_item = -1;
+                        st.last_footer_item = -1;
                         st.hover_del_idx = -1;
                         st.flash_item = -1;
                         st.flash_ticks = 0;
@@ -2324,6 +2333,7 @@ int main(int argc, char **argv) {
                         st.sub_idx[st.tab] = i;
                         st.scroll_y = 0;
                         st.hover_item = -1;
+                        st.last_footer_item = -1;
                         st.flash_item = -1;
                         st.flash_ticks = 0;
                         need_redraw = true;
@@ -2339,6 +2349,7 @@ int main(int argc, char **argv) {
                     if (is_del && !is_search_active(&st) && st.tab == TAB_PHRASES) {
                         delete_phrase(&st, idx);
                         st.hover_item = -1;
+                        st.last_footer_item = -1;
                         st.hover_del_idx = -1;
                         need_redraw = true;
                         continue;
