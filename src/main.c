@@ -10,6 +10,7 @@
 #include <dlfcn.h>
 #include <math.h>
 #include <errno.h>
+#include <sys/stat.h>
 
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
@@ -27,9 +28,12 @@
 #define RESULT_FILE     "/tmp/mint-toolbox-result.txt"
 #define RESULT_TMP_FILE "/tmp/mint-toolbox-result.txt.tmp"
 
+/* Recent history limits */
+#define MAX_RECENT      48
+
 /* Window geometry */
-#define WIN_W       456
-#define WIN_H       364
+#define WIN_W       540
+#define WIN_H       400
 #define CORNER_R    12.0
 #define HEADER_H    46
 #define SUBBAR_H    36
@@ -65,15 +69,31 @@ typedef struct {
 } TimeEntry;
 
 typedef enum {
-    TAB_EMOJI = 0,
-    TAB_KAOMOJI = 1,
-    TAB_SYMBOLS = 2,
-    TAB_TIME = 3,
-    TAB_COUNT = 4
+    KIND_EMOJI    = 0,
+    KIND_KAOMOJI  = 1,
+    KIND_SYMBOL   = 2,
+    KIND_NERDFONT = 3,
+    KIND_TIME     = 4
+} ItemKind;
+
+typedef struct {
+    ItemKind kind;
+    char text[96];
+    char desc[128];
+} RecentItem;
+
+typedef enum {
+    TAB_RECENT   = 0,
+    TAB_EMOJI    = 1,
+    TAB_KAOMOJI  = 2,
+    TAB_SYMBOLS  = 3,
+    TAB_NERDFONT = 4,
+    TAB_TIME     = 5,
+    TAB_COUNT    = 6
 } MainTab;
 
 static const char *MAIN_TAB_NAMES[TAB_COUNT] = {
-    "Emoji", "颜文字", "符号", "时间"
+    "最近", "Emoji", "颜文字", "符号", "Nerd", "时间"
 };
 
 typedef struct {
@@ -87,14 +107,19 @@ typedef struct {
     int flash_item;
     int flash_ticks;
     bool hover_close;
+    bool hover_clear;
 
     Rect tab_rects[TAB_COUNT];
-    Rect sub_rects[8];
+    Rect sub_rects[10];
     int sub_count;
     Rect close_rect;
+    Rect clear_rect;
 
     TimeEntry time_entries[12];
     int time_count;
+
+    RecentItem recents[MAX_RECENT];
+    int recent_count;
 
     /* Dragging */
     bool dragging;
@@ -131,6 +156,96 @@ static void rounded_rect(cairo_t *cr, double x, double y, double w, double h, do
 static void set_color(cairo_t *cr, Color c) {
     cairo_set_source_rgba(cr, c.r, c.g, c.b, c.a);
 }
+
+/* ==================== Recent History Persistence ==================== */
+
+static void get_recent_path(char *buf, size_t sz) {
+    const char *home = getenv("HOME");
+    if (!home || !home[0]) home = "/tmp";
+    snprintf(buf, sz, "%s/.local/share/mint-toolbox/recent.tsv", home);
+}
+
+static void ensure_recent_dir(void) {
+    const char *home = getenv("HOME");
+    if (!home || !home[0]) return;
+    char dir[512];
+    snprintf(dir, sizeof(dir), "%s/.local", home);
+    mkdir(dir, 0755);
+    snprintf(dir, sizeof(dir), "%s/.local/share", home);
+    mkdir(dir, 0755);
+    snprintf(dir, sizeof(dir), "%s/.local/share/mint-toolbox", home);
+    mkdir(dir, 0755);
+}
+
+static void load_recents(AppState *st) {
+    st->recent_count = 0;
+    char path[512];
+    get_recent_path(path, sizeof(path));
+    FILE *fp = fopen(path, "r");
+    if (!fp) return;
+    char line[320];
+    while (st->recent_count < MAX_RECENT && fgets(line, sizeof(line), fp)) {
+        size_t len = strlen(line);
+        while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) line[--len] = '\0';
+        char *t1 = strchr(line, '\t');
+        if (!t1) continue;
+        *t1++ = '\0';
+        char *t2 = strchr(t1, '\t');
+        if (!t2) continue;
+        *t2++ = '\0';
+        int k = atoi(line);
+        if (k < KIND_EMOJI || k > KIND_TIME) k = KIND_SYMBOL;
+        if (!t1[0]) continue;
+        RecentItem *ri = &st->recents[st->recent_count++];
+        ri->kind = (ItemKind)k;
+        snprintf(ri->text, sizeof(ri->text), "%s", t1);
+        snprintf(ri->desc, sizeof(ri->desc), "%s", t2);
+    }
+    fclose(fp);
+}
+
+static void save_recents(const AppState *st) {
+    ensure_recent_dir();
+    char path[512], tmp_path[540];
+    get_recent_path(path, sizeof(path));
+    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", path);
+    FILE *fp = fopen(tmp_path, "w");
+    if (!fp) return;
+    for (int i = 0; i < st->recent_count; i++) {
+        fprintf(fp, "%d\t%s\t%s\n", (int)st->recents[i].kind, st->recents[i].text, st->recents[i].desc);
+    }
+    fclose(fp);
+    rename(tmp_path, path);
+}
+
+static void add_recent(AppState *st, ItemKind kind, const char *text, const char *desc) {
+    if (!text || !text[0]) return;
+    RecentItem item;
+    item.kind = kind;
+    snprintf(item.text, sizeof(item.text), "%s", text);
+    snprintf(item.desc, sizeof(item.desc), "%s", desc ? desc : "");
+
+    /* Remove duplicate if already present */
+    int found = -1;
+    for (int i = 0; i < st->recent_count; i++) {
+        if (strcmp(st->recents[i].text, item.text) == 0) {
+            found = i;
+            break;
+        }
+    }
+    if (found >= 0) {
+        for (int i = found; i > 0; i--) st->recents[i] = st->recents[i - 1];
+        st->recents[0] = item;
+    } else {
+        int lim = st->recent_count < MAX_RECENT ? st->recent_count : MAX_RECENT - 1;
+        for (int i = lim; i > 0; i--) st->recents[i] = st->recents[i - 1];
+        st->recents[0] = item;
+        if (st->recent_count < MAX_RECENT) st->recent_count++;
+    }
+    save_recents(st);
+}
+
+/* ==================== Time Entries ==================== */
 
 static void refresh_time_entries(AppState *st) {
     time_t now = time(NULL);
@@ -198,6 +313,8 @@ static void refresh_time_entries(AppState *st) {
     st->time_count = n;
 }
 
+/* ==================== Category & Grid Helpers ==================== */
+
 static const SubCategory *get_sub_categories(MainTab tab, int *count_out) {
     switch (tab) {
         case TAB_EMOJI:
@@ -209,6 +326,9 @@ static const SubCategory *get_sub_categories(MainTab tab, int *count_out) {
         case TAB_SYMBOLS:
             *count_out = (int)(sizeof(SYM_CATS) / sizeof(SYM_CATS[0]));
             return SYM_CATS;
+        case TAB_NERDFONT:
+            *count_out = (int)(sizeof(NERDFONT_CATS) / sizeof(NERDFONT_CATS[0]));
+            return NERDFONT_CATS;
         default:
             *count_out = 0;
             return NULL;
@@ -217,9 +337,14 @@ static const SubCategory *get_sub_categories(MainTab tab, int *count_out) {
 
 static void get_grid_metrics(MainTab tab, int *cols, int *cell_w, int *cell_h, int *gap) {
     int usable_w = WIN_W - PAD_X * 2 - 8; /* reserve 8px for scrollbar */
-    if (tab == TAB_EMOJI || tab == TAB_SYMBOLS) {
-        *cols = 8;
+    if (tab == TAB_EMOJI || tab == TAB_SYMBOLS || tab == TAB_NERDFONT) {
+        *cols = 9;
         *gap = 6;
+        *cell_w = (usable_w - (*cols - 1) * (*gap)) / (*cols);
+        *cell_h = 44;
+    } else if (tab == TAB_RECENT) {
+        *cols = 6;
+        *gap = 7;
         *cell_w = (usable_w - (*cols - 1) * (*gap)) / (*cols);
         *cell_h = 44;
     } else if (tab == TAB_KAOMOJI) {
@@ -236,6 +361,7 @@ static void get_grid_metrics(MainTab tab, int *cols, int *cell_w, int *cell_h, i
 }
 
 static int get_current_item_count(const AppState *st) {
+    if (st->tab == TAB_RECENT) return st->recent_count;
     if (st->tab == TAB_TIME) return st->time_count;
     int sc = 0;
     const SubCategory *cats = get_sub_categories(st->tab, &sc);
@@ -245,10 +371,17 @@ static int get_current_item_count(const AppState *st) {
     return cats[idx].count;
 }
 
-static const char *get_item_text_and_desc(const AppState *st, int i, const char **desc_out) {
+static const char *get_item_info(const AppState *st, int i, const char **desc_out, ItemKind *kind_out) {
+    if (st->tab == TAB_RECENT) {
+        if (i < 0 || i >= st->recent_count) return NULL;
+        if (desc_out) *desc_out = st->recents[i].desc;
+        if (kind_out) *kind_out = st->recents[i].kind;
+        return st->recents[i].text;
+    }
     if (st->tab == TAB_TIME) {
         if (i < 0 || i >= st->time_count) return NULL;
         if (desc_out) *desc_out = st->time_entries[i].label;
+        if (kind_out) *kind_out = KIND_TIME;
         return st->time_entries[i].value;
     }
     int sc = 0;
@@ -258,16 +391,23 @@ static const char *get_item_text_and_desc(const AppState *st, int i, const char 
     if (idx < 0 || idx >= sc) idx = 0;
     if (i < 0 || i >= cats[idx].count) return NULL;
     if (desc_out) *desc_out = cats[idx].items[i].desc;
+    if (kind_out) {
+        if (st->tab == TAB_EMOJI) *kind_out = KIND_EMOJI;
+        else if (st->tab == TAB_KAOMOJI) *kind_out = KIND_KAOMOJI;
+        else if (st->tab == TAB_NERDFONT) *kind_out = KIND_NERDFONT;
+        else *kind_out = KIND_SYMBOL;
+    }
     return cats[idx].items[i].text;
 }
 
 static void compute_layout(AppState *st) {
-    /* Close button (generous 32x32 hit target) */
+    /* Close button */
     st->close_rect = (Rect){ WIN_W - 40, 7, 32, 32 };
+    st->clear_rect = (Rect){ WIN_W - 64, HEADER_H + 6, 52, 24 };
 
-    /* Main tabs */
-    double tx = 112;
-    double tws[TAB_COUNT] = { 62, 66, 54, 54 };
+    /* 6 Main tabs */
+    double tx = 110;
+    double tws[TAB_COUNT] = { 50, 56, 62, 50, 56, 50 };
     for (int i = 0; i < TAB_COUNT; i++) {
         st->tab_rects[i] = (Rect){ tx, 9, tws[i], 28 };
         tx += tws[i] + 6;
@@ -278,9 +418,12 @@ static void compute_layout(AppState *st) {
     const SubCategory *cats = get_sub_categories(st->tab, &sc);
     st->sub_count = sc;
     double sx = PAD_X;
-    for (int i = 0; i < sc && i < 8; i++) {
+    for (int i = 0; i < sc && i < 10; i++) {
         int len = (int)strlen(cats[i].name);
-        double sw = (len <= 6) ? 54 : (len <= 9 ? 68 : 82);
+        double sw = (len <= 6) ? 54 : (len <= 9 ? 66 : 78);
+        if (st->tab == TAB_EMOJI) {
+            sw = (len <= 6) ? 55 : 68;
+        }
         st->sub_rects[i] = (Rect){ sx, HEADER_H + 6, sw, 24 };
         sx += sw + 6;
     }
@@ -295,6 +438,8 @@ static void compute_layout(AppState *st) {
     if (st->scroll_y < 0) st->scroll_y = 0;
     if (st->scroll_y > st->max_scroll) st->scroll_y = st->max_scroll;
 }
+
+/* ==================== Text Drawing ==================== */
 
 static void draw_text_centered(cairo_t *cr, const char *font_str, const char *text,
                                Rect r, Color col, bool ellipsis) {
@@ -337,6 +482,8 @@ static void draw_text_left(cairo_t *cr, const char *font_str, const char *text,
     g_object_unref(layout);
 }
 
+/* ==================== UI Renderer ==================== */
+
 static void render_ui(cairo_t *cr, AppState *st) {
     compute_layout(st);
 
@@ -370,8 +517,8 @@ static void render_ui(cairo_t *cr, AppState *st) {
     rounded_rect(cr, 12, 13, 20, 20, 6);
     set_color(cr, C_MINT);
     cairo_fill(cr);
-    /* Tiny leaf stroke inside badge */
     cairo_save(cr);
+    cairo_new_path(cr);
     set_color(cr, C_MINT_DARK);
     cairo_set_line_width(cr, 1.8);
     cairo_move_to(cr, 18, 27);
@@ -426,14 +573,25 @@ static void render_ui(cairo_t *cr, AppState *st) {
     /* Sub-category bar */
     int sc = 0;
     const SubCategory *cats = get_sub_categories(st->tab, &sc);
-    if (st->tab == TAB_TIME) {
+    if (st->tab == TAB_RECENT) {
+        char info[64];
+        snprintf(info, sizeof(info), "最近使用（%d）", st->recent_count);
+        draw_text_left(cr, "WenQuanYi Micro Hei 9", info, PAD_X + 2, HEADER_H + 10, 200, C_TEXT_SUB);
+        if (st->recent_count > 0) {
+            rounded_rect(cr, st->clear_rect.x, st->clear_rect.y, st->clear_rect.w, st->clear_rect.h, 12);
+            set_color(cr, st->hover_clear ? C_CLOSE_HOVER : C_TILE_BG);
+            cairo_fill(cr);
+            draw_text_centered(cr, "WenQuanYi Micro Hei 8.5", "清空", st->clear_rect,
+                               st->hover_clear ? C_TEXT : C_TEXT_SUB, false);
+        }
+    } else if (st->tab == TAB_TIME) {
         char live_banner[192];
         snprintf(live_banner, sizeof(live_banner), "当前时间  %s",
                  st->time_count > 3 ? st->time_entries[3].value : "");
         draw_text_left(cr, "WenQuanYi Micro Hei 9", live_banner, PAD_X + 2, HEADER_H + 10, WIN_W - 24, C_TEXT_SUB);
     } else {
         int cur_sub = st->sub_idx[st->tab];
-        for (int i = 0; i < sc && i < 8; i++) {
+        for (int i = 0; i < sc && i < 10; i++) {
             Rect sr = st->sub_rects[i];
             bool active = (i == cur_sub);
             bool hovered = (i == st->hover_sub);
@@ -463,55 +621,64 @@ static void render_ui(cairo_t *cr, AppState *st) {
     cairo_clip(cr);
 
     int count = get_current_item_count(st);
-    int cols, cw, ch, gap;
-    get_grid_metrics(st->tab, &cols, &cw, &ch, &gap);
+    if (st->tab == TAB_RECENT && count == 0) {
+        Rect empty_r = { PAD_X, GRID_TOP, WIN_W - PAD_X * 2, GRID_H };
+        draw_text_centered(cr, "WenQuanYi Micro Hei 9.5", "暂无最近记录，点选任意项目后会自动保留在这里",
+                           empty_r, C_TEXT_MUTED, false);
+    } else {
+        int cols, cw, ch, gap;
+        get_grid_metrics(st->tab, &cols, &cw, &ch, &gap);
 
-    for (int i = 0; i < count; i++) {
-        int row = i / cols;
-        int col = i % cols;
-        Rect ir = {
-            PAD_X + col * (cw + gap),
-            GRID_TOP + 2 + row * (ch + gap) - st->scroll_y,
-            cw,
-            ch
-        };
-        if (ir.y + ir.h < GRID_TOP || ir.y > GRID_BOTTOM) continue;
+        for (int i = 0; i < count; i++) {
+            int row = i / cols;
+            int col = i % cols;
+            Rect ir = {
+                PAD_X + col * (cw + gap),
+                GRID_TOP + 2 + row * (ch + gap) - st->scroll_y,
+                cw,
+                ch
+            };
+            if (ir.y + ir.h < GRID_TOP || ir.y > GRID_BOTTOM) continue;
 
-        bool hovered = (i == st->hover_item);
-        bool flashed = (i == st->flash_item && st->flash_ticks > 0);
-        rounded_rect(cr, ir.x, ir.y, ir.w, ir.h, 8);
-        if (flashed) {
-            set_color(cr, C_MINT);
-            cairo_fill(cr);
-        } else {
-            set_color(cr, hovered ? C_TILE_HOVER : C_TILE_BG);
-            cairo_fill_preserve(cr);
-            if (hovered) {
+            bool hovered = (i == st->hover_item);
+            bool flashed = (i == st->flash_item && st->flash_ticks > 0);
+            rounded_rect(cr, ir.x, ir.y, ir.w, ir.h, 8);
+            if (flashed) {
                 set_color(cr, C_MINT);
-                cairo_set_line_width(cr, 1.4);
-                cairo_stroke(cr);
+                cairo_fill(cr);
             } else {
-                cairo_new_path(cr);
+                set_color(cr, hovered ? C_TILE_HOVER : C_TILE_BG);
+                cairo_fill_preserve(cr);
+                if (hovered) {
+                    set_color(cr, C_MINT);
+                    cairo_set_line_width(cr, 1.4);
+                    cairo_stroke(cr);
+                } else {
+                    cairo_new_path(cr);
+                }
             }
-        }
 
-        Color tile_fg = flashed ? C_MINT_DARK : C_TEXT;
-        if (st->tab == TAB_EMOJI) {
-            const char *txt = get_item_text_and_desc(st, i, NULL);
-            draw_text_centered(cr, "Noto Color Emoji 18", txt, ir, tile_fg, false);
-        } else if (st->tab == TAB_KAOMOJI) {
-            const char *txt = get_item_text_and_desc(st, i, NULL);
-            draw_text_centered(cr, "WenQuanYi Micro Hei 9.5", txt, ir, tile_fg, true);
-        } else if (st->tab == TAB_SYMBOLS) {
-            const char *txt = get_item_text_and_desc(st, i, NULL);
-            draw_text_centered(cr, "WenQuanYi Micro Hei 13", txt, ir, tile_fg, false);
-        } else {
-            /* Time card: label on top, value below */
-            draw_text_left(cr, "WenQuanYi Micro Hei 8", st->time_entries[i].label,
-                           ir.x + 10, ir.y + 6, ir.w - 20,
-                           flashed ? C_MINT_DARK : (hovered ? C_MINT : C_TEXT_MUTED));
-            draw_text_left(cr, "WenQuanYi Micro Hei Bold 10", st->time_entries[i].value,
-                           ir.x + 10, ir.y + 22, ir.w - 20, tile_fg);
+            Color tile_fg = flashed ? C_MINT_DARK : C_TEXT;
+            if (st->tab == TAB_TIME) {
+                draw_text_left(cr, "WenQuanYi Micro Hei 8", st->time_entries[i].label,
+                               ir.x + 10, ir.y + 6, ir.w - 20,
+                               flashed ? C_MINT_DARK : (hovered ? C_MINT : C_TEXT_MUTED));
+                draw_text_left(cr, "WenQuanYi Micro Hei Bold 10", st->time_entries[i].value,
+                               ir.x + 10, ir.y + 22, ir.w - 20, tile_fg);
+            } else {
+                ItemKind kind = KIND_SYMBOL;
+                const char *txt = get_item_info(st, i, NULL, &kind);
+                if (!txt) continue;
+                if (kind == KIND_EMOJI) {
+                    draw_text_centered(cr, "Noto Color Emoji 18", txt, ir, tile_fg, false);
+                } else if (kind == KIND_NERDFONT) {
+                    draw_text_centered(cr, "Symbols Nerd Font Mono 16", txt, ir, tile_fg, false);
+                } else if (kind == KIND_KAOMOJI || kind == KIND_TIME) {
+                    draw_text_centered(cr, "WenQuanYi Micro Hei 9", txt, ir, tile_fg, true);
+                } else {
+                    draw_text_centered(cr, "WenQuanYi Micro Hei 13", txt, ir, tile_fg, false);
+                }
+            }
         }
     }
 
@@ -528,7 +695,7 @@ static void render_ui(cairo_t *cr, AppState *st) {
 
     cairo_restore(cr);
 
-    /* Footer bar: ONLY show hovered item's info, no redundant tips */
+    /* Footer bar: ONLY show hovered item's info */
     set_color(cr, C_FOOTER_BG);
     cairo_rectangle(cr, 0, WIN_H - FOOTER_H, WIN_W, FOOTER_H);
     cairo_fill(cr);
@@ -538,19 +705,20 @@ static void render_ui(cairo_t *cr, AppState *st) {
 
     if (st->hover_item >= 0) {
         const char *desc = NULL;
-        const char *txt = get_item_text_and_desc(st, st->hover_item, &desc);
+        ItemKind kind = KIND_SYMBOL;
+        const char *txt = get_item_info(st, st->hover_item, &desc, &kind);
         char hint[256] = {0};
-        if (st->tab == TAB_TIME && txt && desc) {
+        if (kind == KIND_TIME && txt && desc) {
             snprintf(hint, sizeof(hint), "%s  ·  %s", desc, txt);
-        } else if (txt && desc) {
+        } else if (txt && desc && desc[0]) {
             snprintf(hint, sizeof(hint), "%s  ·  %s", txt, desc);
         } else if (txt) {
             snprintf(hint, sizeof(hint), "%s", txt);
         }
         if (hint[0]) {
-            const char *footer_font = (st->tab == TAB_EMOJI)
-                ? "WenQuanYi Micro Hei, Noto Color Emoji 9"
-                : "WenQuanYi Micro Hei 9";
+            const char *footer_font = "WenQuanYi Micro Hei 9";
+            if (kind == KIND_EMOJI) footer_font = "WenQuanYi Micro Hei, Noto Color Emoji 9";
+            else if (kind == KIND_NERDFONT) footer_font = "Symbols Nerd Font Mono, WenQuanYi Micro Hei 9.5";
             draw_text_left(cr, footer_font, hint, 12, WIN_H - FOOTER_H + 7, WIN_W - 24, C_MINT);
         }
     }
@@ -705,32 +873,37 @@ int main(int argc, char **argv) {
         cairo_surface_t *surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 200, 60);
         cairo_t *cr = cairo_create(surf);
         int bad = 0;
-        const char *fonts[3] = {
+        MainTab audit_tabs[4] = { TAB_EMOJI, TAB_KAOMOJI, TAB_SYMBOLS, TAB_NERDFONT };
+        const char *fonts[4] = {
             "Noto Color Emoji 18",
             "WenQuanYi Micro Hei 9.5",
-            "WenQuanYi Micro Hei 13"
+            "WenQuanYi Micro Hei 13",
+            "Symbols Nerd Font Mono 16"
         };
-        for (int t = 0; t < 3; t++) {
+        int total_checked = 0;
+        for (int ti = 0; ti < 4; ti++) {
             int sc = 0;
-            const SubCategory *cats = get_sub_categories((MainTab)t, &sc);
+            const SubCategory *cats = get_sub_categories(audit_tabs[ti], &sc);
             for (int c = 0; c < sc; c++) {
                 for (int k = 0; k < cats[c].count; k++) {
+                    total_checked++;
                     PangoLayout *layout = pango_cairo_create_layout(cr);
-                    PangoFontDescription *desc = pango_font_description_from_string(fonts[t]);
+                    PangoFontDescription *desc = pango_font_description_from_string(fonts[ti]);
                     pango_layout_set_font_description(layout, desc);
                     pango_font_description_free(desc);
                     pango_layout_set_text(layout, cats[c].items[k].text, -1);
                     int unk = pango_layout_get_unknown_glyphs_count(layout);
                     if (unk > 0) {
-                        printf("UNKNOWN tab=%d cat=%s idx=%d text=%s desc=%s unk=%d\n",
-                               t, cats[c].name, k, cats[c].items[k].text, cats[c].items[k].desc, unk);
+                        printf("UNKNOWN tab=%s cat=%s idx=%d text=%s desc=%s unk=%d\n",
+                               MAIN_TAB_NAMES[audit_tabs[ti]], cats[c].name, k,
+                               cats[c].items[k].text, cats[c].items[k].desc, unk);
                         bad++;
                     }
                     g_object_unref(layout);
                 }
             }
         }
-        printf("GLYPH_AUDIT_DONE bad=%d\n", bad);
+        printf("GLYPH_AUDIT_DONE checked=%d bad=%d\n", total_checked, bad);
         cairo_destroy(cr);
         cairo_surface_destroy(surf);
         return bad ? 1 : 0;
@@ -746,10 +919,21 @@ int main(int argc, char **argv) {
     st.flash_ticks = 0;
     st.has_argb = true;
     refresh_time_entries(&st);
+    load_recents(&st);
 
     /* Offscreen PNG preview mode for testing */
     if (preview_png) {
-        st.hover_item = 0;
+        if (st.tab == TAB_RECENT && st.recent_count == 0) {
+            /* Populate sample recents in memory only for preview */
+            st.recents[0] = (RecentItem){ KIND_EMOJI, "😄", "开心大笑" };
+            st.recents[1] = (RecentItem){ KIND_NERDFONT, "\ue73c", "Python nf-dev-python" };
+            st.recents[2] = (RecentItem){ KIND_KAOMOJI, "(≧▽≦)", "超级开心" };
+            st.recents[3] = (RecentItem){ KIND_NERDFONT, "\ue702", "Git nf-dev-git" };
+            st.recents[4] = (RecentItem){ KIND_SYMBOL, "→", "向右箭头" };
+            st.recents[5] = (RecentItem){ KIND_EMOJI, "🚀", "火箭起飞" };
+            st.recent_count = 6;
+        }
+        st.hover_item = (get_current_item_count(&st) > 0) ? 0 : -1;
         cairo_surface_t *surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, WIN_W, WIN_H);
         cairo_t *cr = cairo_create(surf);
         render_ui(cr, &st);
@@ -788,11 +972,10 @@ int main(int argc, char **argv) {
         st.has_argb = true;
     }
 
-    /* Determine smart popup position (anchor to Fcitx5 Input Window or pointer) */
+    /* Smart popup positioning */
     int ax = scr_w / 2 - WIN_W / 2;
     int ay = scr_h / 2 - WIN_H / 2;
     if (find_fcitx5_anchor(dpy, &ax, &ay)) {
-        /* Place right above Fcitx5 candidate bar if near bottom, otherwise slightly below */
         if (ay + WIN_H + 40 > scr_h) {
             ay = ay - WIN_H - 8;
         } else {
@@ -819,7 +1002,7 @@ int main(int argc, char **argv) {
     swa.colormap = cmap;
     swa.border_pixel = 0;
     swa.background_pixel = 0;
-    swa.override_redirect = True; /* Match Fcitx5 Input Window: float above Antigravity without stealing focus */
+    swa.override_redirect = True;
     swa.event_mask = ExposureMask | PointerMotionMask | ButtonPressMask | ButtonReleaseMask | LeaveWindowMask;
 
     Window win = XCreateWindow(
@@ -829,7 +1012,6 @@ int main(int argc, char **argv) {
         &swa
     );
 
-    /* Match Fcitx5 Input Window EWMH type so Weston WM layers it cleanly above Antigravity */
     Atom wm_type = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE", False);
     Atom wm_type_combo = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_COMBO", False);
     XChangeProperty(dpy, win, wm_type, XA_ATOM, 32, PropModeReplace, (unsigned char *)&wm_type_combo, 1);
@@ -844,7 +1026,6 @@ int main(int argc, char **argv) {
 
     init_xtest(dpy);
 
-    /* Double-buffered Cairo surfaces for flicker-free rendering */
     cairo_surface_t *xsurf = cairo_xlib_surface_create(dpy, win, visual, WIN_W, WIN_H);
     cairo_surface_t *back = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, WIN_W, WIN_H);
     cairo_t *bcr = cairo_create(back);
@@ -872,7 +1053,7 @@ int main(int argc, char **argv) {
             fd_set fds;
             FD_ZERO(&fds);
             FD_SET(xfd, &fds);
-            struct timeval tv = {0, 35000}; /* 35ms tick for responsive outside-click & flash */
+            struct timeval tv = {0, 35000};
             select(xfd + 1, &fds, NULL, NULL, &tv);
 
             if (st.flash_ticks > 0) {
@@ -883,7 +1064,6 @@ int main(int argc, char **argv) {
                 }
             }
 
-            /* Refresh live clock every second when on Time tab */
             if (st.tab == TAB_TIME) {
                 time_t now_s = time(NULL);
                 if (now_s != last_time_sec) {
@@ -893,7 +1073,6 @@ int main(int argc, char **argv) {
                 }
             }
 
-            /* Detect click outside popup (prevents orphaned ghost popup on WSLg Weston WM) */
             if (!st.dragging) {
                 Window r_ret, c_ret;
                 int rx = 0, ry = 0, wx = 0, wy = 0;
@@ -909,7 +1088,6 @@ int main(int argc, char **argv) {
                             g_should_quit = 1;
                             break;
                         }
-                        /* Fallback close if Weston fails to forward ButtonPress onto close_rect */
                         double lx = rx - st.win_x, ly = ry - st.win_y;
                         if ((mask & Button1Mask) && rect_contains(st.close_rect, lx, ly)) {
                             g_should_quit = 1;
@@ -928,11 +1106,12 @@ int main(int argc, char **argv) {
             if (ev.type == Expose) {
                 need_redraw = true;
             } else if (ev.type == LeaveNotify) {
-                if (!st.dragging && (st.hover_tab != -1 || st.hover_sub != -1 || st.hover_item != -1 || st.hover_close)) {
+                if (!st.dragging && (st.hover_tab != -1 || st.hover_sub != -1 || st.hover_item != -1 || st.hover_close || st.hover_clear)) {
                     st.hover_tab = -1;
                     st.hover_sub = -1;
                     st.hover_item = -1;
                     st.hover_close = false;
+                    st.hover_clear = false;
                     need_redraw = true;
                 }
             } else if (ev.type == MotionNotify) {
@@ -946,7 +1125,8 @@ int main(int argc, char **argv) {
                 double mx = ev.xmotion.x, my = ev.xmotion.y;
                 int nt = -1, ns = -1, ni = -1;
                 bool nc = rect_contains(st.close_rect, mx, my);
-                if (!nc) {
+                bool nclr = (st.tab == TAB_RECENT && st.recent_count > 0 && rect_contains(st.clear_rect, mx, my));
+                if (!nc && !nclr) {
                     for (int i = 0; i < TAB_COUNT; i++) {
                         if (rect_contains(st.tab_rects[i], mx, my)) { nt = i; break; }
                     }
@@ -955,32 +1135,31 @@ int main(int argc, char **argv) {
                     }
                     ni = hit_test_item(&st, mx, my);
                 }
-                if (nt != st.hover_tab || ns != st.hover_sub || ni != st.hover_item || nc != st.hover_close) {
+                if (nt != st.hover_tab || ns != st.hover_sub || ni != st.hover_item || nc != st.hover_close || nclr != st.hover_clear) {
                     st.hover_tab = nt;
                     st.hover_sub = ns;
                     st.hover_item = ni;
                     st.hover_close = nc;
+                    st.hover_clear = nclr;
                     need_redraw = true;
                 }
             } else if (ev.type == ButtonPress) {
                 unsigned int btn = ev.xbutton.button;
                 double mx = ev.xbutton.x, my = ev.xbutton.y;
 
-                /* Right click anywhere closes popup */
                 if (btn == Button3) {
                     g_should_quit = 1;
                     break;
                 }
-                /* Mouse wheel scroll */
                 if (btn == Button4) {
-                    st.scroll_y -= 44;
+                    st.scroll_y -= 48;
                     if (st.scroll_y < 0) st.scroll_y = 0;
                     st.hover_item = hit_test_item(&st, mx, my);
                     need_redraw = true;
                     continue;
                 }
                 if (btn == Button5) {
-                    st.scroll_y += 44;
+                    st.scroll_y += 48;
                     if (st.scroll_y > st.max_scroll) st.scroll_y = st.max_scroll;
                     st.hover_item = hit_test_item(&st, mx, my);
                     need_redraw = true;
@@ -988,18 +1167,30 @@ int main(int argc, char **argv) {
                 }
                 if (btn != Button1) continue;
 
-                /* Close button */
                 if (rect_contains(st.close_rect, mx, my)) {
                     g_should_quit = 1;
                     break;
                 }
-                /* Main tab switch */
+
+                /* Clear recents button */
+                if (st.tab == TAB_RECENT && st.recent_count > 0 && rect_contains(st.clear_rect, mx, my)) {
+                    st.recent_count = 0;
+                    st.hover_item = -1;
+                    st.hover_clear = false;
+                    st.scroll_y = 0;
+                    save_recents(&st);
+                    need_redraw = true;
+                    continue;
+                }
+
                 bool handled = false;
                 for (int i = 0; i < TAB_COUNT; i++) {
                     if (rect_contains(st.tab_rects[i], mx, my)) {
                         st.tab = (MainTab)i;
                         st.scroll_y = 0;
                         st.hover_item = -1;
+                        st.flash_item = -1;
+                        st.flash_ticks = 0;
                         if (st.tab == TAB_TIME) refresh_time_entries(&st);
                         need_redraw = true;
                         handled = true;
@@ -1008,7 +1199,6 @@ int main(int argc, char **argv) {
                 }
                 if (handled) continue;
 
-                /* Header background drag */
                 if (my < HEADER_H) {
                     st.dragging = true;
                     st.drag_start_root_x = ev.xbutton.x_root;
@@ -1016,12 +1206,13 @@ int main(int argc, char **argv) {
                     continue;
                 }
 
-                /* Sub-category switch */
                 for (int i = 0; i < st.sub_count; i++) {
                     if (rect_contains(st.sub_rects[i], mx, my)) {
                         st.sub_idx[st.tab] = i;
                         st.scroll_y = 0;
                         st.hover_item = -1;
+                        st.flash_item = -1;
+                        st.flash_ticks = 0;
                         need_redraw = true;
                         handled = true;
                         break;
@@ -1029,15 +1220,22 @@ int main(int argc, char **argv) {
                 }
                 if (handled) continue;
 
-                /* Grid item click -> commit immediately and keep panel open for continuous input */
+                /* Grid item click -> commit immediately, record in Recent, and keep panel open */
                 int idx = hit_test_item(&st, mx, my);
                 if (idx >= 0) {
                     if (st.tab == TAB_TIME) refresh_time_entries(&st);
-                    const char *txt = get_item_text_and_desc(&st, idx, NULL);
+                    const char *desc = NULL;
+                    ItemKind kind = KIND_SYMBOL;
+                    const char *txt = get_item_info(&st, idx, &desc, &kind);
                     if (txt && txt[0]) {
-                        commit_selection_and_signal(dpy, txt);
-                        st.flash_item = idx;
-                        st.flash_ticks = 3; /* ~105ms emerald pulse feedback */
+                        char txt_copy[96], desc_copy[128];
+                        snprintf(txt_copy, sizeof(txt_copy), "%s", txt);
+                        snprintf(desc_copy, sizeof(desc_copy), "%s", desc ? desc : "");
+                        commit_selection_and_signal(dpy, txt_copy);
+                        add_recent(&st, kind, txt_copy, desc_copy);
+                        /* If on Recent tab, item moved to slot 0 */
+                        st.flash_item = (st.tab == TAB_RECENT) ? 0 : idx;
+                        st.flash_ticks = 3;
                         need_redraw = true;
                     }
                 }
