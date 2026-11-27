@@ -290,10 +290,10 @@ static void draw_search_spotlight_card(cairo_t *cr, const char *search_png,
     cairo_set_source_rgba(cr, 0.11, 0.13, 0.14, 1.0);
     cairo_paint(cr);
 
-    /* Scale & offset so the search bar (y≈68 in PNG) and first result row sit neatly in the card */
+    /* Scale & offset so the flush top search bar (y≈14 in PNG) and rocket results sit neatly in the card */
     double s = w / 620.0;
     cairo_save(cr);
-    cairo_translate(cr, x - 14.0 * s, y - 64.0 * s);
+    cairo_translate(cr, x - 14.0 * s, y - 14.0 * s);
     cairo_scale(cr, s, s);
     cairo_set_source_surface(cr, img, 0, 0);
     cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST);
@@ -391,7 +391,7 @@ int main(void) {
     double lx = 68.0;
 
     /* Top badge */
-    draw_pill(cr, lx, 62, 224, 28, "v1.2 · OPEN SOURCE · MIT", 0.16, 1);
+    draw_pill(cr, lx, 62, 224, 28, "v1.3 · OPEN SOURCE · MIT", 0.16, 1);
 
     /* Brand emblem + Wordmark */
     draw_mint_emblem(cr, lx, 114, 62);

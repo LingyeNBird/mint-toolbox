@@ -25,7 +25,7 @@
 
 #include "items.h"
 
-#define APP_VERSION       "1.2.0"
+#define APP_VERSION       "1.3.0"
 
 /* Runtime IPC paths */
 #define PID_FILE          "/tmp/mint-toolbox.pid"
@@ -39,7 +39,7 @@
 #define MAX_PHRASES       256
 #define MAX_SEARCH_RES    120
 
-/* Window & luxury panel geometry (outer margin holds true ARGB floating shadow) */
+/* Window & restrained floating panel geometry (outer margin holds true ARGB drop shadow) */
 #define SHADOW_PAD  14
 #define PANEL_W     620
 #define PANEL_H     456
@@ -47,14 +47,14 @@
 #define WIN_H       (PANEL_H + SHADOW_PAD * 2)
 #define PX          SHADOW_PAD
 #define PY          SHADOW_PAD
-#define CORNER_R    16.0
+#define CORNER_R    14.0
 
-#define HEADER_H    52
-#define SEARCH_H    44
-#define SUBBAR_H    36
+#define SEARCH_H    46
+#define TABBAR_H    38
+#define SUBBAR_H    34
 #define FOOTER_H    34
-#define GRID_TOP    (PY + HEADER_H + SEARCH_H + SUBBAR_H + 4)
-#define GRID_BOTTOM (PY + PANEL_H - FOOTER_H - 6)
+#define GRID_TOP    (PY + SEARCH_H + TABBAR_H + SUBBAR_H + 4)
+#define GRID_BOTTOM (PY + PANEL_H - FOOTER_H - 4)
 #define GRID_H      (GRID_BOTTOM - GRID_TOP)
 #define PAD_X       16
 
@@ -392,14 +392,9 @@ static void set_color(cairo_t *cr, Color c) {
     cairo_set_source_rgba(cr, c.r, c.g, c.b, c.a);
 }
 
-static void fill_vgrad(cairo_t *cr, double x, double y, double w, double h, Color top, Color bot) {
-    (void)w;
-    cairo_pattern_t *pat = cairo_pattern_create_linear(x, y, x, y + h);
-    cairo_pattern_add_color_stop_rgba(pat, 0.0, top.r, top.g, top.b, top.a);
-    cairo_pattern_add_color_stop_rgba(pat, 1.0, bot.r, bot.g, bot.b, bot.a);
-    cairo_set_source(cr, pat);
-    cairo_fill(cr);
-    cairo_pattern_destroy(pat);
+static void set_hover_tint(cairo_t *cr, const Theme *th, double alpha_dark, double alpha_light) {
+    if (th->is_light) cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, alpha_light);
+    else cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, alpha_dark);
 }
 
 static bool parse_hex_color(const char *str, Color *out) {
@@ -1007,10 +1002,10 @@ static const SubCategory *get_sub_categories(MainTab tab, int *count_out) {
 }
 
 static void get_grid_metrics(const AppState *st, int *cols, int *cell_w, int *cell_h, int *gap) {
-    int usable_w = PANEL_W - PAD_X * 2 - 10;
+    int usable_w = PANEL_W - PAD_X * 2 - 8;
     if (is_search_active(st)) {
         *cols = 6;
-        *gap = 8;
+        *gap = 6;
         *cell_w = (usable_w - (*cols - 1) * (*gap)) / (*cols);
         *cell_h = 46;
         return;
@@ -1018,24 +1013,25 @@ static void get_grid_metrics(const AppState *st, int *cols, int *cell_w, int *ce
     MainTab tab = st->tab;
     if (tab == TAB_EMOJI || tab == TAB_SYMBOLS || tab == TAB_NERDFONT) {
         *cols = 10;
-        *gap = 7;
+        *gap = 6;
         *cell_w = (usable_w - (*cols - 1) * (*gap)) / (*cols);
         *cell_h = 46;
     } else if (tab == TAB_RECENT) {
         *cols = 6;
-        *gap = 8;
+        *gap = 6;
         *cell_w = (usable_w - (*cols - 1) * (*gap)) / (*cols);
         *cell_h = 46;
     } else if (tab == TAB_KAOMOJI) {
         *cols = 3;
-        *gap = 9;
+        *gap = 8;
         *cell_w = (usable_w - (*cols - 1) * (*gap)) / (*cols);
-        *cell_h = 42;
+        *cell_h = 40;
     } else {
-        *cols = 2;
-        *gap = 10;
-        *cell_w = (usable_w - (*cols - 1) * (*gap)) / (*cols);
-        *cell_h = 52;
+        /* Single-column airy list rows for Phrases & Time */
+        *cols = 1;
+        *gap = 2;
+        *cell_w = usable_w;
+        *cell_h = 40;
     }
 }
 
@@ -1094,48 +1090,48 @@ static const char *get_item_info(const AppState *st, int i, const char **desc_ou
 }
 
 static void compute_layout(AppState *st) {
-    st->close_rect        = (Rect){ PX + PANEL_W - 42, PY + 11, 30, 30 };
-    st->search_rect       = (Rect){ PX + PAD_X, PY + HEADER_H + 8, PANEL_W - PAD_X * 2, 30 };
-    st->search_clear_rect = (Rect){ PX + PANEL_W - PAD_X - 28, PY + HEADER_H + 11, 24, 24 };
+    /* Top flush search bar + window close button */
+    st->close_rect        = (Rect){ PX + PANEL_W - 40, PY + 8, 30, 30 };
+    st->search_clear_rect = (Rect){ PX + PANEL_W - 92, PY + 11, 38, 24 };
+    st->search_rect       = (Rect){ PX + 8, PY + 4, PANEL_W - 56, SEARCH_H - 8 };
 
-    double sub_bar_y = PY + HEADER_H + SEARCH_H + 6;
-    st->clear_rect        = (Rect){ PX + PANEL_W - PAD_X - 54, sub_bar_y, 54, 24 };
-    st->edit_phrase_rect  = (Rect){ PX + PANEL_W - PAD_X - 68, sub_bar_y, 68, 24 };
-    st->add_phrase_rect   = (Rect){ PX + PANEL_W - PAD_X - 144, sub_bar_y, 68, 24 };
-
-    /* Recessed segmented pill track for 7 tabs */
-    double tws[TAB_COUNT] = { 48, 56, 62, 48, 54, 48, 48 };
-    double total_tw = 0;
-    for (int i = 0; i < TAB_COUNT; i++) total_tw += tws[i] + (i > 0 ? 4 : 0);
-    double track_x = PX + 124;
-    st->tab_track_rect = (Rect){ track_x - 4, PY + 9, total_tw + 8, 34 };
-    double tx = track_x;
+    /* Second row: clean underline navigation tabs */
+    double tab_y = PY + SEARCH_H;
+    double tws[TAB_COUNT] = { 50, 58, 64, 50, 56, 50, 50 };
+    double tx = PX + PAD_X - 4;
+    st->tab_track_rect = (Rect){ PX, tab_y, PANEL_W, TABBAR_H };
     for (int i = 0; i < TAB_COUNT; i++) {
-        st->tab_rects[i] = (Rect){ tx, PY + 12, tws[i], 28 };
-        tx += tws[i] + 4;
+        st->tab_rects[i] = (Rect){ tx, tab_y, tws[i], TABBAR_H };
+        tx += tws[i] + 6;
     }
+
+    /* Third row: quiet sub-category / action bar */
+    double sub_bar_y = PY + SEARCH_H + TABBAR_H + 6;
+    st->clear_rect        = (Rect){ PX + PANEL_W - PAD_X - 52, sub_bar_y, 52, 24 };
+    st->edit_phrase_rect  = (Rect){ PX + PANEL_W - PAD_X - 66, sub_bar_y, 66, 24 };
+    st->add_phrase_rect   = (Rect){ PX + PANEL_W - PAD_X - 140, sub_bar_y, 66, 24 };
 
     int sc = 0;
     const SubCategory *cats = get_sub_categories(st->tab, &sc);
     st->sub_count = is_search_active(st) ? 0 : sc;
-    double sx = PX + PAD_X;
+    double sx = PX + PAD_X - 4;
     for (int i = 0; i < st->sub_count && i < 10; i++) {
         int len = (int)strlen(cats[i].name);
-        double sw = (len <= 6) ? 60 : (len <= 9 ? 72 : 84);
+        double sw = (len <= 6) ? 54 : (len <= 9 ? 66 : 78);
         st->sub_rects[i] = (Rect){ sx, sub_bar_y, sw, 24 };
-        sx += sw + 6;
+        sx += sw + 4;
     }
 
     /* Dedicated Add-Phrase Modal layout (centered inside panel) */
-    double mw = 430, mh = 248;
+    double mw = 420, mh = 244;
     double mx = PX + (PANEL_W - mw) / 2.0;
     double my = PY + (PANEL_H - mh) / 2.0;
     st->modal_rect        = (Rect){ mx, my, mw, mh };
     st->modal_close_rect  = (Rect){ mx + mw - 36, my + 12, 26, 26 };
-    st->modal_field1_rect = (Rect){ mx + 22, my + 74, mw - 44, 38 };
-    st->modal_field2_rect = (Rect){ mx + 22, my + 142, mw - 44, 38 };
-    st->modal_save_rect   = (Rect){ mx + mw - 114, my + mh - 46, 92, 32 };
-    st->modal_cancel_rect = (Rect){ mx + mw - 196, my + mh - 46, 72, 32 };
+    st->modal_field1_rect = (Rect){ mx + 22, my + 74, mw - 44, 36 };
+    st->modal_field2_rect = (Rect){ mx + 22, my + 140, mw - 44, 36 };
+    st->modal_save_rect   = (Rect){ mx + mw - 110, my + mh - 46, 88, 32 };
+    st->modal_cancel_rect = (Rect){ mx + mw - 186, my + mh - 46, 68, 32 };
 
     int count = get_current_item_count(st);
     int cols, cw, ch, gap;
@@ -1147,8 +1143,8 @@ static void compute_layout(AppState *st) {
     if (st->scroll_y > st->max_scroll) st->scroll_y = st->max_scroll;
 }
 
-static Rect get_phrase_del_rect(Rect card) {
-    return (Rect){ card.x + card.w - 24, card.y + 6, 18, 18 };
+static Rect get_phrase_del_rect(Rect row) {
+    return (Rect){ row.x + row.w - 28, row.y + (row.h - 20) / 2.0, 20, 20 };
 }
 
 /* ==================== Text Drawing ==================== */
@@ -1192,6 +1188,22 @@ static void draw_text_left(cairo_t *cr, const char *font_str, const char *text,
         pango_layout_set_width(layout, (int)(max_w * PANGO_SCALE));
         pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
     }
+    set_color(cr, col);
+    cairo_move_to(cr, x, y);
+    pango_cairo_show_layout(cr, layout);
+    g_object_unref(layout);
+}
+
+static void draw_text_right(cairo_t *cr, const char *font_str, const char *text,
+                            double x, double y, double w, Color col) {
+    PangoLayout *layout = pango_cairo_create_layout(cr);
+    PangoFontDescription *desc = pango_font_description_from_string(font_str);
+    pango_layout_set_font_description(layout, desc);
+    pango_font_description_free(desc);
+    pango_layout_set_text(layout, text, -1);
+    pango_layout_set_width(layout, (int)(w * PANGO_SCALE));
+    pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
+    pango_layout_set_alignment(layout, PANGO_ALIGN_RIGHT);
     set_color(cr, col);
     cairo_move_to(cr, x, y);
     pango_cairo_show_layout(cr, layout);
@@ -1249,125 +1261,99 @@ static void render_phrase_modal(cairo_t *cr, const AppState *st,
                                 const char *f_val, const char *f_btn, const char *f_btn_b) {
     const Theme *th = &st->theme;
 
-    /* Frosted dark scrim over panel */
-    cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, th->is_light ? 0.34 : 0.58);
+    /* Calm scrim over panel */
+    cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, th->is_light ? 0.30 : 0.60);
     cairo_rectangle(cr, PX, PY, PANEL_W, PANEL_H);
     cairo_fill(cr);
 
     Rect m = st->modal_rect;
-    draw_soft_shadow(cr, m.x, m.y, m.w, m.h, 14.0, th->is_light ? 1.4 : 2.4);
+    draw_soft_shadow(cr, m.x, m.y, m.w, m.h, 12.0, th->is_light ? 1.2 : 2.2);
 
-    /* Modal surface */
-    cairo_save(cr);
-    rounded_rect(cr, m.x, m.y, m.w, m.h, 14.0);
-    cairo_clip(cr);
-    rounded_rect(cr, m.x, m.y, m.w, m.h, 14.0);
-    fill_vgrad(cr, m.x, m.y, m.w, m.h, th->bg_top, th->bg_bot);
-
-    /* Subtle top accent glow inside modal */
-    cairo_pattern_t *glow = cairo_pattern_create_radial(m.x + 60, m.y + 10, 10, m.x + 60, m.y + 10, 220);
-    cairo_pattern_add_color_stop_rgba(glow, 0.0, th->accent.r, th->accent.g, th->accent.b, th->is_light ? 0.08 : 0.12);
-    cairo_pattern_add_color_stop_rgba(glow, 1.0, th->accent.r, th->accent.g, th->accent.b, 0.0);
-    cairo_set_source(cr, glow);
-    cairo_paint(cr);
-    cairo_pattern_destroy(glow);
-    cairo_restore(cr);
-
-    /* Modal specular rim */
-    rounded_rect(cr, m.x + 0.5, m.y + 0.5, m.w - 1.0, m.h - 1.0, 14.0);
-    cairo_pattern_t *rim = cairo_pattern_create_linear(m.x, m.y, m.x, m.y + m.h);
-    cairo_pattern_add_color_stop_rgba(rim, 0.0, 1.0, 1.0, 1.0, th->is_light ? 0.85 : 0.18);
-    cairo_pattern_add_color_stop_rgba(rim, 1.0, th->border.r, th->border.g, th->border.b, 0.9);
-    cairo_set_source(cr, rim);
-    cairo_set_line_width(cr, 1.1);
+    /* Flat elevated modal surface */
+    rounded_rect(cr, m.x, m.y, m.w, m.h, 12.0);
+    set_color(cr, th->bg_top);
+    cairo_fill_preserve(cr);
+    set_color(cr, th->border);
+    cairo_set_line_width(cr, 1.0);
     cairo_stroke(cr);
-    cairo_pattern_destroy(rim);
 
     /* Modal header */
-    draw_text_left(cr, f_title, "新建常用短语", m.x + 22, m.y + 16, 200, th->text);
+    draw_text_left(cr, f_title, "新建常用短语", m.x + 22, m.y + 18, 220, th->text);
     if (st->hover_modal_close) {
         rounded_rect(cr, st->modal_close_rect.x, st->modal_close_rect.y,
                      st->modal_close_rect.w, st->modal_close_rect.h, 6);
-        set_color(cr, th->close_hover);
+        set_hover_tint(cr, th, 0.10, 0.07);
         cairo_fill(cr);
     }
-    draw_close_x(cr, st->modal_close_rect, st->hover_modal_close ? (Color){1, 1, 1, 1} : th->text_sub);
+    draw_close_x(cr, st->modal_close_rect, st->hover_modal_close ? th->text : th->text_muted);
 
-    /* Field 1: 短语内容 */
+    /* Field 1: 短语内容 (neutral label, restrained 1px focus border) */
     bool f1_active = (st->phrase_modal_field == 0);
-    draw_text_left(cr, f_lbl, "短语内容（必填）", m.x + 24, m.y + 52, 200, f1_active ? th->accent : th->text_sub);
+    draw_text_left(cr, f_lbl, "短语内容", m.x + 22, m.y + 52, 200, th->text_sub);
     Rect r1 = st->modal_field1_rect;
-    if (f1_active) {
-        rounded_rect(cr, r1.x - 2, r1.y - 2, r1.w + 4, r1.h + 4, 10);
-        cairo_set_source_rgba(cr, th->accent.r, th->accent.g, th->accent.b, 0.22);
-        cairo_fill(cr);
-    }
-    rounded_rect(cr, r1.x, r1.y, r1.w, r1.h, 8);
+    rounded_rect(cr, r1.x, r1.y, r1.w, r1.h, 7);
     set_color(cr, th->well_bg);
     cairo_fill_preserve(cr);
     set_color(cr, f1_active ? th->accent : th->divider);
-    cairo_set_line_width(cr, f1_active ? 1.3 : 1.0);
+    cairo_set_line_width(cr, f1_active ? 1.25 : 1.0);
     cairo_stroke(cr);
 
     char d1[400];
     if (st->phrase_text_buf[0] || (f1_active && st->input_preedit[0])) {
         snprintf(d1, sizeof(d1), "%s%s%s", st->phrase_text_buf, f1_active ? st->input_preedit : "", f1_active ? "|" : "");
-        draw_text_left(cr, f_val, d1, r1.x + 12, r1.y + 10, r1.w - 24, th->text);
+        draw_text_left(cr, f_val, d1, r1.x + 11, r1.y + 9, r1.w - 22, th->text);
     } else {
-        draw_text_left(cr, f_val, f1_active ? "直接输入中文或英文短语..." : "点击填写短语内容",
-                       r1.x + 12, r1.y + 10, r1.w - 24, th->text_muted);
+        draw_text_left(cr, f_val, "输入中文或英文短语...",
+                       r1.x + 11, r1.y + 9, r1.w - 22, th->text_muted);
     }
 
     /* Field 2: 备注说明 */
     bool f2_active = (st->phrase_modal_field == 1);
-    draw_text_left(cr, f_lbl, "备注说明（可选 · Tab 切换）", m.x + 24, m.y + 120, 260, f2_active ? th->accent : th->text_sub);
+    draw_text_left(cr, f_lbl, "备注说明（可选）", m.x + 22, m.y + 118, 220, th->text_sub);
     Rect r2 = st->modal_field2_rect;
-    if (f2_active) {
-        rounded_rect(cr, r2.x - 2, r2.y - 2, r2.w + 4, r2.h + 4, 10);
-        cairo_set_source_rgba(cr, th->accent.r, th->accent.g, th->accent.b, 0.22);
-        cairo_fill(cr);
-    }
-    rounded_rect(cr, r2.x, r2.y, r2.w, r2.h, 8);
+    rounded_rect(cr, r2.x, r2.y, r2.w, r2.h, 7);
     set_color(cr, th->well_bg);
     cairo_fill_preserve(cr);
     set_color(cr, f2_active ? th->accent : th->divider);
-    cairo_set_line_width(cr, f2_active ? 1.3 : 1.0);
+    cairo_set_line_width(cr, f2_active ? 1.25 : 1.0);
     cairo_stroke(cr);
 
     char d2[280];
     if (st->phrase_desc_buf[0] || (f2_active && st->input_preedit[0])) {
         snprintf(d2, sizeof(d2), "%s%s%s", st->phrase_desc_buf, f2_active ? st->input_preedit : "", f2_active ? "|" : "");
-        draw_text_left(cr, f_val, d2, r2.x + 12, r2.y + 10, r2.w - 24, th->text);
+        draw_text_left(cr, f_val, d2, r2.x + 11, r2.y + 9, r2.w - 22, th->text);
     } else {
         draw_text_left(cr, f_val, "例如：工作回复（留空默认“常用短语”）",
-                       r2.x + 12, r2.y + 10, r2.w - 24, th->text_muted);
+                       r2.x + 11, r2.y + 9, r2.w - 22, th->text_muted);
     }
 
-    /* Action buttons */
+    /* Quiet keyboard hint on bottom-left */
+    draw_text_left(cr, f_lbl, "Tab 切换栏位", m.x + 22, m.y + m.h - 37, 140, th->text_muted);
+
+    /* Action buttons: ghost Cancel + flat solid Save */
     Rect rc = st->modal_cancel_rect;
-    rounded_rect(cr, rc.x, rc.y, rc.w, rc.h, 8);
-    set_color(cr, st->hover_modal_cancel ? th->tile_hover : th->tile_top);
-    cairo_fill_preserve(cr);
-    set_color(cr, th->divider);
-    cairo_set_line_width(cr, 1.0);
-    cairo_stroke(cr);
-    draw_text_centered(cr, f_btn, "取消", rc, th->text_sub, false);
+    if (st->hover_modal_cancel) {
+        rounded_rect(cr, rc.x, rc.y, rc.w, rc.h, 7);
+        set_hover_tint(cr, th, 0.08, 0.06);
+        cairo_fill(cr);
+    }
+    draw_text_centered(cr, f_btn, "取消", rc, st->hover_modal_cancel ? th->text : th->text_sub, false);
 
     bool can_save = (st->phrase_text_buf[0] != '\0');
     Rect rs = st->modal_save_rect;
-    rounded_rect(cr, rs.x, rs.y, rs.w, rs.h, 8);
+    rounded_rect(cr, rs.x, rs.y, rs.w, rs.h, 7);
     if (can_save) {
-        fill_vgrad(cr, rs.x, rs.y, rs.w, rs.h,
-                   st->hover_modal_save ? th->accent_hi : th->accent, th->accent_lo);
+        set_color(cr, st->hover_modal_save ? th->accent_hi : th->accent);
+        cairo_fill(cr);
         draw_text_centered(cr, f_btn_b, "保存短语", rs, th->accent_text, false);
     } else {
-        set_color(cr, th->accent_soft);
+        set_hover_tint(cr, th, 0.08, 0.07);
         cairo_fill(cr);
         draw_text_centered(cr, f_btn_b, "保存短语", rs, th->text_muted, false);
     }
 }
 
-/* ==================== Luxury UI Renderer ==================== */
+/* ==================== Restrained Native UI Renderer ==================== */
 
 static void render_ui(cairo_t *cr, AppState *st) {
     compute_layout(st);
@@ -1375,20 +1361,19 @@ static void render_ui(cairo_t *cr, AppState *st) {
 
     char f_title[200], f_tab_b[200], f_tab[200], f_sub_b[200], f_sub[200];
     char f_card_lbl[200], f_card_val[200], f_kao[200], f_sym[200];
-    char f_emoji[128], f_nerd[160], f_nf_sm[160], f_foot_ui[200], f_foot_em[320], f_foot_nf[320];
+    char f_emoji[128], f_nerd[160], f_foot_ui[200], f_foot_em[320], f_foot_nf[320];
 
     make_font_str(f_title,    sizeof(f_title),    st->ui_font, "Bold 10");
     make_font_str(f_tab_b,    sizeof(f_tab_b),    st->ui_font, "Bold 9");
     make_font_str(f_tab,      sizeof(f_tab),      st->ui_font, "9");
     make_font_str(f_sub_b,    sizeof(f_sub_b),    st->ui_font, "Bold 8.5");
     make_font_str(f_sub,      sizeof(f_sub),      st->ui_font, "8.5");
-    make_font_str(f_card_lbl, sizeof(f_card_lbl), st->ui_font, "8");
-    make_font_str(f_card_val, sizeof(f_card_val), st->ui_font, "Bold 9.5");
+    make_font_str(f_card_lbl, sizeof(f_card_lbl), st->ui_font, "8.5");
+    make_font_str(f_card_val, sizeof(f_card_val), st->ui_font, "9.5");
     make_font_str(f_kao,      sizeof(f_kao),      st->ui_font, "9");
-    make_font_str(f_sym,      sizeof(f_sym),      st->ui_font, "13");
-    make_font_str(f_emoji,    sizeof(f_emoji),    st->emoji_font, "18");
-    make_font_str(f_nerd,     sizeof(f_nerd),     st->nerd_font, "16");
-    make_font_str(f_nf_sm,    sizeof(f_nf_sm),    st->nerd_font, "10.5");
+    make_font_str(f_sym,      sizeof(f_sym),      st->ui_font, "13.5");
+    make_font_str(f_emoji,    sizeof(f_emoji),    st->emoji_font, "19");
+    make_font_str(f_nerd,     sizeof(f_nerd),     st->nerd_font, "17");
     make_font_str(f_foot_ui,  sizeof(f_foot_ui),  st->ui_font, "9");
     snprintf(f_foot_em, sizeof(f_foot_em), "%s, %s 9", st->ui_font, st->emoji_font);
     snprintf(f_foot_nf, sizeof(f_foot_nf), "%s, %s 9.5", st->nerd_font, st->ui_font);
@@ -1401,189 +1386,134 @@ static void render_ui(cairo_t *cr, AppState *st) {
 
     double r = st->has_argb ? CORNER_R : 0.0;
 
-    /* 1. True multi-pass ARGB floating drop shadow */
+    /* 1. Soft ARGB drop shadow */
     if (st->has_argb) {
-        draw_soft_shadow(cr, PX, PY, PANEL_W, PANEL_H, r, th->is_light ? 1.15 : 2.1);
+        draw_soft_shadow(cr, PX, PY, PANEL_W, PANEL_H, r, th->is_light ? 1.05 : 1.95);
     }
 
-    /* 2. Clip to main luxury panel */
+    /* 2. Clip to clean flat panel surface */
     cairo_save(cr);
     rounded_rect(cr, PX + 0.5, PY + 0.5, PANEL_W - 1.0, PANEL_H - 1.0, r);
     cairo_clip(cr);
 
-    /* Deep atmospheric surface gradient */
-    rounded_rect(cr, PX, PY, PANEL_W, PANEL_H, r);
-    fill_vgrad(cr, PX, PY, PANEL_W, PANEL_H, th->bg_top, th->bg_bot);
-
-    /* Subtle ambient mint aurora glow in top-left corner */
-    cairo_pattern_t *aurora = cairo_pattern_create_radial(PX + 80, PY + 18, 12, PX + 80, PY + 18, 300);
-    cairo_pattern_add_color_stop_rgba(aurora, 0.0, th->accent.r, th->accent.g, th->accent.b, th->is_light ? 0.09 : 0.11);
-    cairo_pattern_add_color_stop_rgba(aurora, 1.0, th->accent.r, th->accent.g, th->accent.b, 0.0);
-    cairo_set_source(cr, aurora);
-    cairo_paint(cr);
-    cairo_pattern_destroy(aurora);
-
-    /* Subtle header glass tint */
-    set_color(cr, th->header_bg);
-    cairo_rectangle(cr, PX, PY, PANEL_W, HEADER_H);
-    cairo_fill(cr);
-    set_color(cr, th->divider);
-    cairo_rectangle(cr, PX, PY + HEADER_H - 1, PANEL_W, 1);
+    set_color(cr, th->bg_top);
+    cairo_rectangle(cr, PX, PY, PANEL_W, PANEL_H);
     cairo_fill(cr);
 
-    /* Brand emblem (luminous mint gradient badge + leaf stroke) */
-    rounded_rect(cr, PX + 16, PY + 14, 24, 24, 7.5);
-    fill_vgrad(cr, PX + 16, PY + 14, 24, 24, th->accent_hi, th->accent_lo);
-    cairo_save(cr);
-    cairo_new_path(cr);
-    set_color(cr, th->accent_text);
-    cairo_set_line_width(cr, 1.9);
-    cairo_move_to(cr, PX + 23, PY + 31);
-    cairo_curve_to(cr, PX + 23, PY + 23, PX + 30, PY + 20, PX + 34, PY + 20);
-    cairo_curve_to(cr, PX + 34, PY + 26, PX + 30, PY + 31, PX + 23, PY + 31);
-    cairo_stroke(cr);
-    cairo_restore(cr);
-
-    draw_text_left(cr, f_title, "薄荷工具箱", PX + 47, PY + 18, 74, th->text);
-
-    /* Segmented pill navigation track */
-    Rect trk = st->tab_track_rect;
-    rounded_rect(cr, trk.x, trk.y, trk.w, trk.h, 10);
-    set_color(cr, th->well_bg);
-    cairo_fill_preserve(cr);
-    cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, th->is_light ? 0.5 : 0.05);
-    cairo_set_line_width(cr, 1.0);
-    cairo_stroke(cr);
-
-    for (int i = 0; i < TAB_COUNT; i++) {
-        Rect tr = st->tab_rects[i];
-        bool active = (!is_search_active(st) && (int)st->tab == i);
-        bool hovered = (!st->phrase_modal_open && st->hover_tab == i);
-        if (active) {
-            rounded_rect(cr, tr.x, tr.y, tr.w, tr.h, 7.5);
-            fill_vgrad(cr, tr.x, tr.y, tr.w, tr.h, th->accent_hi, th->accent_lo);
-            /* Subtle specular top edge on active pill */
-            rounded_rect(cr, tr.x + 0.5, tr.y + 0.5, tr.w - 1.0, tr.h - 1.0, 7.0);
-            cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 0.22);
-            cairo_set_line_width(cr, 0.8);
-            cairo_stroke(cr);
-            draw_text_centered(cr, f_tab_b, MAIN_TAB_NAMES[i], tr, th->accent_text, false);
-        } else {
-            if (hovered) {
-                rounded_rect(cr, tr.x, tr.y, tr.w, tr.h, 7.5);
-                set_color(cr, th->tile_top);
-                cairo_fill(cr);
-            }
-            draw_text_centered(cr, f_tab, MAIN_TAB_NAMES[i], tr,
-                               hovered ? th->text : th->text_sub, false);
-        }
-    }
-
-    /* Close button */
-    if (!st->phrase_modal_open && st->hover_close) {
-        rounded_rect(cr, st->close_rect.x, st->close_rect.y, st->close_rect.w, st->close_rect.h, 7);
-        set_color(cr, th->close_hover);
-        cairo_fill(cr);
-    }
-    draw_close_x(cr, st->close_rect, (!st->phrase_modal_open && st->hover_close) ? (Color){1, 1, 1, 1} : th->text_sub);
-
-    /* ==================== Dedicated Search Bar (NEVER hijacked by add-phrase!) ==================== */
+    /* ==================== Row 1: Flush Search Bar (Leads the Job) ==================== */
     bool search_focus = (!st->phrase_modal_open && st->input_mode == INPUT_SEARCH);
-    Rect sr = st->search_rect;
-    if (search_focus) {
-        rounded_rect(cr, sr.x - 2, sr.y - 2, sr.w + 4, sr.h + 4, 11);
-        cairo_set_source_rgba(cr, th->accent.r, th->accent.g, th->accent.b, 0.20);
-        cairo_fill(cr);
-    }
-    rounded_rect(cr, sr.x, sr.y, sr.w, sr.h, 9);
-    set_color(cr, th->well_bg);
-    cairo_fill_preserve(cr);
-    set_color(cr, search_focus ? th->accent : (st->hover_search ? th->text_muted : th->divider));
-    cairo_set_line_width(cr, search_focus ? 1.3 : 1.0);
-    cairo_stroke(cr);
-
-    Rect sicon_r = { sr.x + 6, sr.y, 26, sr.h };
+    Rect sicon_r = { PX + PAD_X - 2, PY + 8, 26, 30 };
     draw_search_icon(cr, sicon_r, search_focus ? th->accent : th->text_muted);
 
-    double stx = sr.x + 34, sty = sr.y + 7, stw = sr.w - 68;
+    double stx = PX + PAD_X + 26;
+    double sty = PY + 14;
+    double stw = PANEL_W - PAD_X - 110;
     if (search_focus) {
         if (st->search_buf[0] || st->input_preedit[0]) {
             char line_txt[420];
             snprintf(line_txt, sizeof(line_txt), "%s%s|", st->search_buf, st->input_preedit);
-            draw_text_left(cr, f_foot_ui, line_txt, stx, sty, stw, th->text);
+            draw_text_left(cr, f_card_val, line_txt, stx, sty, stw, th->text);
         } else {
-            draw_text_left(cr, f_foot_ui, "输入中文或英文实时检索全部分类...", stx, sty, stw, th->text_muted);
+            draw_text_left(cr, f_card_val, "输入中文或英文实时检索全部分类...", stx, sty, stw, th->text_muted);
         }
     } else {
-        draw_text_left(cr, f_foot_ui, "搜索 Emoji、颜文字、符号、Nerd 图标或短语...", stx, sty, stw, th->text_muted);
+        draw_text_left(cr, f_card_val, "搜索 Emoji、颜文字、符号、Nerd 图标或短语...", stx, sty, stw, th->text_muted);
     }
 
     if (search_focus) {
         if (st->hover_search_clear) {
             rounded_rect(cr, st->search_clear_rect.x, st->search_clear_rect.y,
                          st->search_clear_rect.w, st->search_clear_rect.h, 6);
-            set_color(cr, th->close_hover);
+            set_hover_tint(cr, th, 0.10, 0.07);
             cairo_fill(cr);
         }
-        draw_close_x(cr, st->search_clear_rect, st->hover_search_clear ? (Color){1, 1, 1, 1} : th->text_sub);
+        draw_text_centered(cr, f_sub, "清除", st->search_clear_rect,
+                           st->hover_search_clear ? th->text : th->text_muted, false);
+        /* Quiet vertical separator between clear-search and close-window */
+        set_color(cr, th->divider);
+        cairo_rectangle(cr, PX + PANEL_W - 46, PY + 14, 1, 18);
+        cairo_fill(cr);
     }
 
-    /* ==================== Sub-category / Action Bar ==================== */
+    /* Window close button */
+    if (!st->phrase_modal_open && st->hover_close) {
+        rounded_rect(cr, st->close_rect.x, st->close_rect.y, st->close_rect.w, st->close_rect.h, 7);
+        set_hover_tint(cr, th, 0.10, 0.07);
+        cairo_fill(cr);
+    }
+    draw_close_x(cr, st->close_rect, (!st->phrase_modal_open && st->hover_close) ? th->text : th->text_muted);
+
+    /* Crisp 1px bottom hairline under search bar (accented only when search focused) */
+    set_color(cr, search_focus ? th->accent : th->divider);
+    cairo_rectangle(cr, PX, PY + SEARCH_H - (search_focus ? 1.5 : 1.0), PANEL_W, search_focus ? 1.5 : 1.0);
+    cairo_fill(cr);
+
+    /* ==================== Row 2: Clean Underline Main Tab Strip ==================== */
+    double tab_bot_y = PY + SEARCH_H + TABBAR_H;
+    set_color(cr, th->divider);
+    cairo_rectangle(cr, PX, tab_bot_y - 1.0, PANEL_W, 1.0);
+    cairo_fill(cr);
+
+    for (int i = 0; i < TAB_COUNT; i++) {
+        Rect tr = st->tab_rects[i];
+        bool active = (!is_search_active(st) && (int)st->tab == i);
+        bool hovered = (!st->phrase_modal_open && st->hover_tab == i);
+        draw_text_centered(cr, active ? f_tab_b : f_tab, MAIN_TAB_NAMES[i], tr,
+                           active ? th->text : (hovered ? th->text_sub : th->text_muted), false);
+        if (active) {
+            /* Single restrained accent bar resting on divider */
+            rounded_rect(cr, tr.x + 8, tab_bot_y - 2.0, tr.w - 16, 2.0, 1.0);
+            set_color(cr, th->accent);
+            cairo_fill(cr);
+        }
+    }
+
+    /* ==================== Row 3: Quiet Sub-category / Action Bar ==================== */
     int sc = 0;
     const SubCategory *cats = get_sub_categories(st->tab, &sc);
-    double sub_y = PY + HEADER_H + SEARCH_H + 10;
+    double sub_y = PY + SEARCH_H + TABBAR_H + 10;
     if (is_search_active(st)) {
         char info[128];
         snprintf(info, sizeof(info), "匹配结果（%d）", st->search_count);
-        draw_text_left(cr, f_sub_b, info, PX + PAD_X + 2, sub_y, 240, th->accent);
+        draw_text_left(cr, f_sub, info, PX + PAD_X, sub_y, 240, th->text_sub);
     } else if (st->tab == TAB_RECENT) {
         char info[64];
         snprintf(info, sizeof(info), "最近使用（%d）", st->recent_count);
-        draw_text_left(cr, f_sub, info, PX + PAD_X + 2, sub_y, 220, th->text_sub);
+        draw_text_left(cr, f_sub, info, PX + PAD_X, sub_y, 220, th->text_muted);
         if (st->recent_count > 0) {
-            rounded_rect(cr, st->clear_rect.x, st->clear_rect.y, st->clear_rect.w, st->clear_rect.h, 12);
-            set_color(cr, st->hover_clear ? th->close_hover : th->tile_top);
-            cairo_fill_preserve(cr);
-            set_color(cr, st->hover_clear ? th->close_hover : th->divider);
-            cairo_set_line_width(cr, 0.9);
-            cairo_stroke(cr);
+            if (st->hover_clear) {
+                rounded_rect(cr, st->clear_rect.x, st->clear_rect.y, st->clear_rect.w, st->clear_rect.h, 6);
+                set_hover_tint(cr, th, 0.08, 0.06);
+                cairo_fill(cr);
+            }
             draw_text_centered(cr, f_sub, "清空", st->clear_rect,
-                               st->hover_clear ? (Color){1, 1, 1, 1} : th->text_sub, false);
+                               st->hover_clear ? th->text : th->text_muted, false);
         }
     } else if (st->tab == TAB_PHRASES) {
         char info[128];
         snprintf(info, sizeof(info), "自定义短语（%d）", st->phrase_count);
-        draw_text_left(cr, f_sub, info, PX + PAD_X + 2, sub_y, 220, th->text_sub);
+        draw_text_left(cr, f_sub, info, PX + PAD_X, sub_y, 220, th->text_muted);
 
-        /* + 添加 primary pill */
+        /* + 添加 flat solid button */
         Rect ar = st->add_phrase_rect;
-        rounded_rect(cr, ar.x, ar.y, ar.w, ar.h, 12);
-        if (st->hover_add_phrase) {
-            fill_vgrad(cr, ar.x, ar.y, ar.w, ar.h, th->accent_hi, th->accent_lo);
-            draw_text_centered(cr, f_sub_b, "+ 添加", ar, th->accent_text, false);
-        } else {
-            set_color(cr, th->accent_soft);
-            cairo_fill_preserve(cr);
-            set_color(cr, th->accent);
-            cairo_set_line_width(cr, 0.9);
-            cairo_stroke(cr);
-            draw_text_centered(cr, f_sub_b, "+ 添加", ar, th->accent, false);
-        }
+        rounded_rect(cr, ar.x, ar.y, ar.w, ar.h, 6);
+        set_color(cr, st->hover_add_phrase ? th->accent_hi : th->accent);
+        cairo_fill(cr);
+        draw_text_centered(cr, f_sub_b, "+ 添加", ar, th->accent_text, false);
 
-        /* 编辑文件 ghost pill */
+        /* 编辑文件 quiet ghost button */
         Rect er = st->edit_phrase_rect;
-        rounded_rect(cr, er.x, er.y, er.w, er.h, 12);
-        set_color(cr, st->hover_edit_phrase ? th->tile_hover : th->tile_top);
-        cairo_fill_preserve(cr);
-        set_color(cr, th->divider);
-        cairo_set_line_width(cr, 0.9);
-        cairo_stroke(cr);
+        if (st->hover_edit_phrase) {
+            rounded_rect(cr, er.x, er.y, er.w, er.h, 6);
+            set_hover_tint(cr, th, 0.08, 0.06);
+            cairo_fill(cr);
+        }
         draw_text_centered(cr, f_sub, "编辑文件", er, st->hover_edit_phrase ? th->text : th->text_sub, false);
     } else if (st->tab == TAB_TIME) {
         char live_banner[192];
         snprintf(live_banner, sizeof(live_banner), "当前时间  %s",
                  st->time_count > 3 ? st->time_entries[3].value : "");
-        draw_text_left(cr, f_sub, live_banner, PX + PAD_X + 2, sub_y, PANEL_W - 32, th->text_sub);
+        draw_text_left(cr, f_sub, live_banner, PX + PAD_X, sub_y, PANEL_W - 32, th->text_muted);
     } else {
         int cur_sub = st->sub_idx[st->tab];
         for (int i = 0; i < sc && i < 10; i++) {
@@ -1591,26 +1521,23 @@ static void render_ui(cairo_t *cr, AppState *st) {
             bool active = (i == cur_sub);
             bool hovered = (!st->phrase_modal_open && i == st->hover_sub);
             if (active) {
-                rounded_rect(cr, sbr.x, sbr.y, sbr.w, sbr.h, 12);
-                set_color(cr, th->accent_soft);
-                cairo_fill_preserve(cr);
-                set_color(cr, th->accent);
-                cairo_set_line_width(cr, 1.0);
-                cairo_stroke(cr);
-                draw_text_centered(cr, f_sub_b, cats[i].name, sbr, th->accent, false);
+                rounded_rect(cr, sbr.x, sbr.y, sbr.w, sbr.h, 6);
+                set_hover_tint(cr, th, 0.09, 0.065);
+                cairo_fill(cr);
+                draw_text_centered(cr, f_sub_b, cats[i].name, sbr, th->text, false);
             } else {
                 if (hovered) {
-                    rounded_rect(cr, sbr.x, sbr.y, sbr.w, sbr.h, 12);
-                    set_color(cr, th->tile_top);
+                    rounded_rect(cr, sbr.x, sbr.y, sbr.w, sbr.h, 6);
+                    set_hover_tint(cr, th, 0.05, 0.04);
                     cairo_fill(cr);
                 }
                 draw_text_centered(cr, f_sub, cats[i].name, sbr,
-                                   hovered ? th->text : th->text_muted, false);
+                                   hovered ? th->text_sub : th->text_muted, false);
             }
         }
     }
 
-    /* ==================== Tactile Elevated Grid ==================== */
+    /* ==================== Airy Borderless Content Canvas ==================== */
     cairo_save(cr);
     cairo_rectangle(cr, PX, GRID_TOP, PANEL_W, GRID_H);
     cairo_clip(cr);
@@ -1626,6 +1553,7 @@ static void render_ui(cairo_t *cr, AppState *st) {
     } else {
         int cols, cw, ch, gap;
         get_grid_metrics(st, &cols, &cw, &ch, &gap);
+        bool is_list_view = (!is_search_active(st) && (st->tab == TAB_TIME || st->tab == TAB_PHRASES));
 
         for (int i = 0; i < count; i++) {
             int row = i / cols;
@@ -1641,56 +1569,38 @@ static void render_ui(cairo_t *cr, AppState *st) {
             bool hovered = (!st->phrase_modal_open && i == st->hover_item);
             bool flashed = (i == st->flash_item && st->flash_ticks > 0);
 
-            if (hovered && !flashed) {
-                /* Soft ambient mint halo behind hovered tile */
-                rounded_rect(cr, ir.x - 1.5, ir.y - 1.5, ir.w + 3.0, ir.h + 3.0, 10.5);
-                cairo_set_source_rgba(cr, th->accent.r, th->accent.g, th->accent.b, 0.15);
+            /* Borderless at rest: only hover or click-flash paints a surface */
+            if (flashed) {
+                rounded_rect(cr, ir.x, ir.y, ir.w, ir.h, is_list_view ? 7.0 : 8.0);
+                set_color(cr, th->accent);
+                cairo_fill(cr);
+            } else if (hovered) {
+                rounded_rect(cr, ir.x, ir.y, ir.w, ir.h, is_list_view ? 7.0 : 8.0);
+                set_hover_tint(cr, th, is_list_view ? 0.075 : 0.095, is_list_view ? 0.05 : 0.065);
                 cairo_fill(cr);
             }
 
-            rounded_rect(cr, ir.x, ir.y, ir.w, ir.h, 9.5);
-            if (flashed) {
-                fill_vgrad(cr, ir.x, ir.y, ir.w, ir.h, th->accent_hi, th->accent_lo);
-            } else if (hovered) {
-                set_color(cr, th->tile_hover);
-                cairo_fill_preserve(cr);
-                set_color(cr, th->accent);
-                cairo_set_line_width(cr, 1.3);
-                cairo_stroke(cr);
-            } else {
-                fill_vgrad(cr, ir.x, ir.y, ir.w, ir.h, th->tile_top, th->tile_bot);
-                /* Fine top-lit glass hairline border on every tile */
-                rounded_rect(cr, ir.x + 0.5, ir.y + 0.5, ir.w - 1.0, ir.h - 1.0, 9.0);
-                cairo_set_source_rgba(cr,
-                    th->is_light ? 0.0 : 1.0,
-                    th->is_light ? 0.0 : 1.0,
-                    th->is_light ? 0.0 : 1.0,
-                    th->is_light ? 0.06 : 0.06);
-                cairo_set_line_width(cr, 0.9);
-                cairo_stroke(cr);
-            }
-
             Color tile_fg = flashed ? th->accent_text : th->text;
-            if (!is_search_active(st) && (st->tab == TAB_TIME || st->tab == TAB_PHRASES)) {
-                /* Sleek vertical accent bar on left edge when hovered */
-                if (hovered && !flashed) {
-                    rounded_rect(cr, ir.x + 4, ir.y + 10, 3, ir.h - 20, 1.5);
-                    set_color(cr, th->accent);
-                    cairo_fill(cr);
-                }
+            if (is_list_view) {
                 const char *lbl = (st->tab == TAB_TIME) ? st->time_entries[i].label : st->phrases[i].desc;
                 const char *val = (st->tab == TAB_TIME) ? st->time_entries[i].value : st->phrases[i].text;
-                double lx = ir.x + (hovered && !flashed ? 13 : 12);
-                draw_text_left(cr, f_card_lbl, lbl, lx, ir.y + 8, ir.w - 38,
-                               flashed ? th->accent_text : (hovered ? th->accent : th->text_muted));
-                draw_text_left(cr, f_card_val, val, lx, ir.y + 25, ir.w - 24, tile_fg);
+                bool show_del = (st->tab == TAB_PHRASES && hovered && !flashed);
+                double right_pad = show_del ? 36.0 : 12.0;
+                double lbl_w = 148.0;
+                double val_w = ir.w - 24.0 - lbl_w - (show_del ? 24.0 : 0.0);
 
-                if (st->tab == TAB_PHRASES && hovered && !flashed) {
+                draw_text_left(cr, f_card_val, val, ir.x + 12, ir.y + 11, val_w, tile_fg);
+                draw_text_right(cr, f_card_lbl, lbl, ir.x + ir.w - right_pad - lbl_w, ir.y + 12, lbl_w,
+                                flashed ? th->accent_text : th->text_muted);
+
+                if (show_del) {
                     Rect dr = get_phrase_del_rect(ir);
                     bool del_hov = (st->hover_del_idx == i);
-                    rounded_rect(cr, dr.x, dr.y, dr.w, dr.h, 5);
-                    set_color(cr, del_hov ? th->close_hover : th->well_bg);
-                    cairo_fill(cr);
+                    if (del_hov) {
+                        rounded_rect(cr, dr.x, dr.y, dr.w, dr.h, 5);
+                        set_color(cr, th->close_hover);
+                        cairo_fill(cr);
+                    }
                     draw_text_centered(cr, f_sub_b, "×", dr,
                                        del_hov ? (Color){1, 1, 1, 1} : th->text_muted, false);
                 }
@@ -1711,20 +1621,20 @@ static void render_ui(cairo_t *cr, AppState *st) {
         }
     }
 
-    /* Sleek thin scrollbar */
+    /* Quiet neutral scrollbar */
     if (st->max_scroll > 0) {
         double track_h = GRID_H - 8;
         double total_h = GRID_H + st->max_scroll;
         double thumb_h = fmax(26.0, track_h * (GRID_H / total_h));
         double thumb_y = GRID_TOP + 4 + (track_h - thumb_h) * ((double)st->scroll_y / st->max_scroll);
-        rounded_rect(cr, PX + PANEL_W - 10, thumb_y, 4, thumb_h, 2);
-        set_color(cr, th->accent);
+        rounded_rect(cr, PX + PANEL_W - 8, thumb_y, 3.5, thumb_h, 1.75);
+        set_hover_tint(cr, th, 0.22, 0.20);
         cairo_fill(cr);
     }
 
     cairo_restore(cr);
 
-    /* ==================== Minimalist Glass Footer ==================== */
+    /* ==================== Quiet Typographic Footer (No Pill Badges) ==================== */
     double fy = PY + PANEL_H - FOOTER_H;
     set_color(cr, th->footer_bg);
     cairo_rectangle(cr, PX, fy, PANEL_W, FOOTER_H);
@@ -1738,25 +1648,19 @@ static void render_ui(cairo_t *cr, AppState *st) {
         ItemKind kind = KIND_SYMBOL;
         const char *txt = get_item_info(st, st->hover_item, &desc, &kind);
         if (txt) {
-            /* Category pill tag */
-            Rect badge = { PX + 14, fy + 8, 44, 18 };
-            rounded_rect(cr, badge.x, badge.y, badge.w, badge.h, 5);
-            set_color(cr, th->accent_soft);
-            cairo_fill(cr);
-            draw_text_centered(cr, f_card_lbl, KIND_BADGE_NAMES[kind], badge, th->accent, false);
-
             char hint[384] = {0};
             if ((kind == KIND_TIME || kind == KIND_PHRASE) && desc) {
                 snprintf(hint, sizeof(hint), "%s  ·  %s", desc, txt);
             } else if (desc && desc[0]) {
-                snprintf(hint, sizeof(hint), "%s  ·  %s", txt, desc);
+                snprintf(hint, sizeof(hint), "%s  %s", txt, desc);
             } else {
                 snprintf(hint, sizeof(hint), "%s", txt);
             }
             const char *footer_font = f_foot_ui;
             if (kind == KIND_EMOJI) footer_font = f_foot_em;
             else if (kind == KIND_NERDFONT) footer_font = f_foot_nf;
-            draw_text_left(cr, footer_font, hint, PX + 66, fy + 8, PANEL_W - 82, th->text);
+            draw_text_left(cr, footer_font, hint, PX + PAD_X, fy + 9, PANEL_W - PAD_X * 2 - 64, th->text_sub);
+            draw_text_right(cr, f_card_lbl, KIND_BADGE_NAMES[kind], PX + PANEL_W - PAD_X - 60, fy + 10, 60, th->text_muted);
         }
     }
 
@@ -1767,16 +1671,11 @@ static void render_ui(cairo_t *cr, AppState *st) {
 
     cairo_restore(cr); /* End panel clip */
 
-    /* 3. Luminous top-lit specular outer rim around entire panel */
+    /* 3. Crisp 1px flat outer border */
     rounded_rect(cr, PX + 0.5, PY + 0.5, PANEL_W - 1.0, PANEL_H - 1.0, r);
-    cairo_pattern_t *rim = cairo_pattern_create_linear(PX, PY, PX, PY + PANEL_H);
-    cairo_pattern_add_color_stop_rgba(rim, 0.0, 1.0, 1.0, 1.0, th->is_light ? 0.90 : 0.16);
-    cairo_pattern_add_color_stop_rgba(rim, 0.35, th->border.r, th->border.g, th->border.b, 0.95);
-    cairo_pattern_add_color_stop_rgba(rim, 1.0, th->border.r, th->border.g, th->border.b, 0.75);
-    cairo_set_source(cr, rim);
-    cairo_set_line_width(cr, 1.1);
+    set_color(cr, th->border);
+    cairo_set_line_width(cr, 1.0);
     cairo_stroke(cr);
-    cairo_pattern_destroy(rim);
 }
 
 static int hit_test_item(const AppState *st, double x, double y, bool *is_del_btn) {
@@ -2413,7 +2312,7 @@ int main(int argc, char **argv) {
                 }
                 if (handled) continue;
 
-                if (my >= PY && my < PY + HEADER_H) {
+                if (my >= PY + SEARCH_H && my < PY + SEARCH_H + TABBAR_H) {
                     st.dragging = true;
                     st.drag_start_root_x = ev.xbutton.x_root;
                     st.drag_start_root_y = ev.xbutton.y_root;
