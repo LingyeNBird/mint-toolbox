@@ -93,17 +93,17 @@ int main(void) {
     cairo_paint(cr);
     cairo_pattern_destroy(back);
 
-    /* Clean header */
-    draw_text(cr, "WenQuanYi Micro Hei Bold 19", "内置 6 套深浅主题", 52, 34, 340, 0.94, 0.96, 0.95, 1.0, PANGO_ALIGN_LEFT);
-    draw_text(cr, "WenQuanYi Micro Hei 11", "面板内一键实时切换 · 支持 config.ini 自由覆写色值与字体",
-              52, 68, 620, 0.54, 0.61, 0.58, 1.0, PANGO_ALIGN_LEFT);
+    /* Clean header calibrated for GitHub ~0.53x viewport scale */
+    draw_text(cr, "WenQuanYi Micro Hei Bold 26", "内置 6 套深浅主题", 52, 26, 480, 0.94, 0.96, 0.95, 1.0, PANGO_ALIGN_LEFT);
+    draw_text(cr, "WenQuanYi Micro Hei 15.5", "面板内一键实时切换 · 支持 config.ini 自由覆写",
+              52, 74, 720, 0.56, 0.63, 0.60, 1.0, PANGO_ALIGN_LEFT);
 
-    /* Cascading deck: huge 1.06x scale so every card's left 168px slice shows its full solid accent tab & hovered emoji */
-    double scale = 1.06; /* 648*1.06 = 686.9 x 513.0 */
-    double start_x = 42.0;
-    double step_x  = 166.0;
-    double start_y = 110.0;
-    double step_y  = 16.0;
+    /* Cascading deck: large 1.04x scale so every card's left slice shows its full solid accent tab & hovered emoji */
+    double scale = 1.04; /* 648*1.04 = 673.9 x 503.4 */
+    double start_x = 44.0;
+    double step_x  = 168.0;
+    double start_y = 122.0;
+    double step_y  = 14.0;
 
     for (int i = 0; i < 6; i++) {
         double x = start_x + i * step_x;
@@ -135,17 +135,15 @@ int main(void) {
         cairo_restore(cr);
         cairo_surface_destroy(img);
 
-        /* Clean label anchored directly under each card's exposed left strip */
+        /* Large legible theme name directly under each card's exposed left strip (~13 CSS px on GitHub) */
         double lx = x + pad + 4.0;
         double ly = y + pad + ph + 16.0;
         cairo_set_source_rgba(cr, deck[i].ar, deck[i].ag, deck[i].ab, 1.0);
-        cairo_arc(cr, lx + 4.5, ly + 8.5, 4.2, 0, 2 * M_PI);
+        cairo_arc(cr, lx + 6.0, ly + 15.0, 5.5, 0, 2 * M_PI);
         cairo_fill(cr);
 
-        draw_text(cr, "WenQuanYi Micro Hei Bold 11", deck[i].zh,
-                  lx + 15.0, ly, 130, 0.90, 0.93, 0.92, 1.0, PANGO_ALIGN_LEFT);
-        draw_text(cr, "Liberation Sans 8.8", deck[i].id,
-                  lx + 15.0, ly + 20.0, 142, 0.48, 0.55, 0.52, 1.0, PANGO_ALIGN_LEFT);
+        draw_text(cr, "WenQuanYi Micro Hei Bold 18", deck[i].zh,
+                  lx + 19.0, ly + 1.0, 140, 0.92, 0.95, 0.94, 1.0, PANGO_ALIGN_LEFT);
     }
 
     /* Subtle 1px outer frame hairline */

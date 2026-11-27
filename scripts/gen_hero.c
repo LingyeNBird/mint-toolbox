@@ -84,10 +84,10 @@ static void draw_mint_mark(cairo_t *cr, double x, double y, double size) {
 }
 
 static void draw_fcitx_bar(cairo_t *cr, double x, double y, double w, double h) {
-    draw_soft_shadow(cr, x, y, w, h, 12.0, 20.0, 10.0, 0.75);
+    draw_soft_shadow(cr, x, y, w, h, 14.0, 22.0, 10.0, 0.75);
 
-    /* Clean flat Fcitx5 碧月青 candidate bar */
-    rounded_rect(cr, x, y, w, h, 12.0);
+    /* Clean flat Fcitx5 碧月青 candidate bar (calibrated for GitHub ~0.53x display scale) */
+    rounded_rect(cr, x, y, w, h, 14.0);
     cairo_set_source_rgba(cr, 0.114, 0.129, 0.125, 1.0);
     cairo_fill_preserve(cr);
     cairo_set_source_rgba(cr, 0.22, 0.26, 0.24, 1.0);
@@ -95,36 +95,34 @@ static void draw_fcitx_bar(cairo_t *cr, double x, double y, double w, double h) 
     cairo_stroke(cr);
 
     /* Preedit row */
-    draw_text(cr, "Liberation Sans Bold 13", "/", x + 18, y + 12, 24,
+    draw_text(cr, "Liberation Sans Bold 16", "/", x + 20, y + 12, 26,
               0.17, 0.84, 0.57, 1.0, PANGO_ALIGN_LEFT);
     cairo_set_source_rgba(cr, 0.17, 0.84, 0.57, 0.85);
-    cairo_rectangle(cr, x + 28, y + 14, 1.8, 17.0);
+    cairo_rectangle(cr, x + 32, y + 15, 2.0, 20.0);
     cairo_fill(cr);
 
-    draw_text(cr, "WenQuanYi Micro Hei 9.5", "Fcitx5 · Rime",
-              x + 44, y + 15, 200, 0.48, 0.54, 0.51, 1.0, PANGO_ALIGN_LEFT);
+    draw_text(cr, "WenQuanYi Micro Hei 13", "Fcitx5 · Rime",
+              x + 50, y + 15, 220, 0.52, 0.58, 0.55, 1.0, PANGO_ALIGN_LEFT);
 
     /* 1px divider */
     cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 0.06);
-    cairo_rectangle(cr, x + 1, y + 41, w - 2, 1.0);
+    cairo_rectangle(cr, x + 1, y + 48, w - 2, 1.0);
     cairo_fill(cr);
 
     /* Active candidate #1 (flat solid mint accent) */
-    double py = y + 50, ph = 36;
-    rounded_rect(cr, x + 12, py, 214, ph, 8.0);
+    double py = y + 58, ph = 44;
+    rounded_rect(cr, x + 14, py, 272, ph, 9.0);
     cairo_set_source_rgba(cr, 0.11, 0.78, 0.51, 1.0);
     cairo_fill(cr);
 
-    draw_text(cr, "WenQuanYi Micro Hei Bold 12", "1. 🧰 打开薄荷工具箱",
-              x + 24, py + 8, 196, 0.03, 0.13, 0.09, 1.0, PANGO_ALIGN_LEFT);
+    draw_text(cr, "WenQuanYi Micro Hei Bold 15.5", "1. 🧰 打开薄荷工具箱",
+              x + 28, py + 9, 250, 0.03, 0.13, 0.09, 1.0, PANGO_ALIGN_LEFT);
 
-    /* Candidates #2..#4 */
-    draw_text(cr, "WenQuanYi Micro Hei 12", "2. /",
-              x + 246, py + 8, 56, 0.65, 0.70, 0.68, 0.90, PANGO_ALIGN_LEFT);
-    draw_text(cr, "WenQuanYi Micro Hei 12", "3. ÷",
-              x + 310, py + 8, 56, 0.65, 0.70, 0.68, 0.90, PANGO_ALIGN_LEFT);
-    draw_text(cr, "WenQuanYi Micro Hei 12", "4. 、",
-              x + 374, py + 8, 56, 0.65, 0.70, 0.68, 0.80, PANGO_ALIGN_LEFT);
+    /* Candidates #2..#3 */
+    draw_text(cr, "WenQuanYi Micro Hei 15.5", "2. /",
+              x + 306, py + 9, 68, 0.68, 0.73, 0.71, 0.90, PANGO_ALIGN_LEFT);
+    draw_text(cr, "WenQuanYi Micro Hei 15.5", "3. ÷",
+              x + 388, py + 9, 68, 0.68, 0.73, 0.71, 0.90, PANGO_ALIGN_LEFT);
 }
 
 static void draw_window_png(cairo_t *cr, const char *path,
@@ -178,48 +176,43 @@ int main(void) {
     cairo_paint(cr);
     cairo_pattern_destroy(back);
 
-    /* 2. Left Editorial Column (3 restrained tiers + Fcitx5 trigger bar) */
-    double lx = 80.0;
+    /* 2. Left Editorial Column (calibrated for GitHub ~0.53x viewport scale, zero tiny text) */
+    double lx = 76.0;
 
-    draw_mint_mark(cr, lx, 144, 44);
-    draw_text(cr, "Liberation Sans Bold 34", "Mint Toolbox",
-              lx + 60, 140, 420, 0.95, 0.97, 0.96, 1.0, PANGO_ALIGN_LEFT);
+    draw_mint_mark(cr, lx, 166, 48);
+    draw_text(cr, "Liberation Sans Bold 36", "Mint Toolbox",
+              lx + 66, 160, 440, 0.95, 0.97, 0.96, 1.0, PANGO_ALIGN_LEFT);
 
-    draw_text(cr, "WenQuanYi Micro Hei Bold 28", "为 Linux Fcitx5 + Rime 打造的",
-              lx, 234, 520, 0.94, 0.96, 0.95, 1.0, PANGO_ALIGN_LEFT);
-    draw_text(cr, "WenQuanYi Micro Hei Bold 28", "原生悬浮工具箱",
-              lx, 282, 520, 0.17, 0.84, 0.57, 1.0, PANGO_ALIGN_LEFT);
+    draw_text(cr, "WenQuanYi Micro Hei Bold 29", "为 Linux Fcitx5 + Rime 打造的",
+              lx, 256, 530, 0.94, 0.96, 0.95, 1.0, PANGO_ALIGN_LEFT);
+    draw_text(cr, "WenQuanYi Micro Hei Bold 29", "原生悬浮工具箱",
+              lx, 306, 520, 0.17, 0.84, 0.57, 1.0, PANGO_ALIGN_LEFT);
 
-    draw_text(cr, "WenQuanYi Micro Hei 13",
-              "敲下 / 即刻唤起 · 不抢焦点连点 · 零剪贴板原生上屏",
-              lx, 348, 520, 0.58, 0.65, 0.62, 1.0, PANGO_ALIGN_LEFT);
+    draw_text(cr, "WenQuanYi Micro Hei 16.5",
+              "敲下 / 唤起 · 不抢焦点 · 零剪贴板",
+              lx, 376, 510, 0.60, 0.67, 0.64, 1.0, PANGO_ALIGN_LEFT);
 
     /* Fcitx5 trigger bar mockup */
-    draw_fcitx_bar(cr, lx, 426, 456, 98);
+    draw_fcitx_bar(cr, lx, 456, 476, 114);
 
     /* Quiet curved connector from candidate bar to main window */
     cairo_save(cr);
     cairo_new_path(cr);
-    cairo_move_to(cr, lx + 464, 492);
-    cairo_curve_to(cr, lx + 508, 492, lx + 516, 474, 624, 474);
+    cairo_move_to(cr, lx + 484, 530);
+    cairo_curve_to(cr, lx + 518, 530, lx + 522, 512, 624, 512);
     cairo_set_source_rgba(cr, 0.17, 0.84, 0.57, 0.55);
-    cairo_set_line_width(cr, 1.8);
+    cairo_set_line_width(cr, 2.0);
     double dashes[] = { 5.0, 5.0 };
     cairo_set_dash(cr, dashes, 2, 0);
     cairo_stroke(cr);
     cairo_set_dash(cr, NULL, 0, 0);
     cairo_new_path(cr);
-    cairo_move_to(cr, 628, 474);
-    cairo_line_to(cr, 618, 468);
-    cairo_line_to(cr, 618, 480);
+    cairo_move_to(cr, 628, 512);
+    cairo_line_to(cr, 617, 505);
+    cairo_line_to(cr, 617, 519);
     cairo_close_path(cr);
     cairo_fill(cr);
     cairo_restore(cr);
-
-    /* Minimal quiet footer capability list (no cards, no pill badges) */
-    draw_text(cr, "WenQuanYi Micro Hei 11",
-              "Emoji  ·  颜文字  ·  符号  ·  Nerd Font  ·  自定义短语  ·  实时时间",
-              lx, 738, 520, 0.44, 0.50, 0.48, 1.0, PANGO_ALIGN_LEFT);
 
     /* 3. Right Product Stage: 2 large, crystal-clear windows (Light back + Dark hero front) */
     /* Back window: Light Theme (碧皓青) positioned so row 1 emojis sit cleanly above dark edge */
