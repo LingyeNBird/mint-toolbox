@@ -50,9 +50,9 @@
       涵盖开发语言、Git 终端、文件媒体与分隔符，全量 2,032 项内置字符通过 Pango 零缺字校验。
     </td>
     <td width="50%" valign="top">
-      <img src="assets/preview-light.png" width="100%" alt="6 套内置深浅主题" /><br/>
-      <strong>6 套内置深浅主题与自由配色</strong><br/>
-      内置碧月青、碧皓青、黑水鸭、蓝水鸭、Nord、Mojave Dark，并附赠同款 Fcitx5 碧月青皮肤。
+      <img src="assets/preview-settings.png" width="100%" alt="面板内外观与偏好设置" /><br/>
+      <strong>面板内一键切主题与默认页</strong><br/>
+      点击标签栏最右侧的轻量偏好图标，无需改配置文件即可实时切换 6 套主题与默认打开页，自动持久化。
     </td>
   </tr>
 </table>
@@ -144,7 +144,11 @@ bash rime-install <your-username>/mint-toolbox:plum/toolbox
 
 ### 主题与配色
 
-编辑 `~/.config/mint-toolbox/config.ini`（完整字段见 [examples/config.ini](examples/config.ini)）：
+点击标签栏最右侧的偏好图标即可在面板内一键实时切换 6 套内置主题并自动保存，也可直接编辑 `~/.config/mint-toolbox/config.ini`（完整字段见 [examples/config.ini](examples/config.ini)）覆写任意色值与字体，并附赠配套的 Fcitx5 碧月青皮肤：
+
+<p align="center">
+  <img src="assets/themes-gallery.png" width="100%" alt="Mint Toolbox 6 套内置主题一览" />
+</p>
 
 ```ini
 theme=mint-dark-green
@@ -182,6 +186,7 @@ make          # 编译二进制
 make audit    # 校验全量 2,032 项内置字符在当前系统字体下是否 0 缺字
 make preview  # 离线渲染各标签页预览图至 assets/
 make hero     # 渲染 README 顶部展示大图 assets/hero-showcase.png
+make themes   # 渲染 6 套内置主题拼图长廊 assets/themes-gallery.png
 make install  # 安装到 ~/.local/bin/mint-toolbox（支持 PREFIX=/usr/local）
 ```
 

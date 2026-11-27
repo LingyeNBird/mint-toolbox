@@ -25,7 +25,7 @@
 
 #include "items.h"
 
-#define APP_VERSION       "1.3.0"
+#define APP_VERSION       "1.4.0"
 
 /* Runtime IPC paths */
 #define PID_FILE          "/tmp/mint-toolbox.pid"
@@ -278,6 +278,16 @@ typedef enum {
     TAB_COUNT    = 7
 } MainTab;
 
+#define THEME_PRESET_COUNT ((int)(sizeof(THEME_PRESETS) / sizeof(THEME_PRESETS[0])))
+
+static const char *THEME_LABELS[] = {
+    "碧月青", "碧皓青", "黑水鸭", "蓝水鸭", "远山", "沙漠夜"
+};
+
+static const char *MAIN_TAB_KEYS[TAB_COUNT] = {
+    "recent", "emoji", "kaomoji", "symbols", "nerdfont", "phrases", "time"
+};
+
 static const char *MAIN_TAB_NAMES[TAB_COUNT] = {
     "最近", "Emoji", "颜文字", "符号", "Nerd", "短语", "时间"
 };
@@ -296,6 +306,7 @@ typedef struct {
     char nerd_font[128];
 
     MainTab tab;
+    MainTab default_tab;
     int sub_idx[TAB_COUNT];
     int scroll_y;
     int max_scroll;
@@ -307,6 +318,7 @@ typedef struct {
     int flash_item;
     int flash_ticks;
     bool hover_close;
+    bool hover_settings;
     bool hover_clear;
     bool hover_search;
     bool hover_search_clear;
@@ -322,11 +334,20 @@ typedef struct {
     bool hover_modal_cancel;
     bool hover_modal_save;
 
+    /* Compact Settings Modal state */
+    bool settings_modal_open;
+    bool hover_set_close;
+    int hover_set_theme;
+    int hover_set_tab;
+    bool hover_set_cfg;
+    bool hover_set_done;
+
     Rect tab_track_rect;
     Rect tab_rects[TAB_COUNT];
     Rect sub_rects[10];
     int sub_count;
     Rect close_rect;
+    Rect settings_btn_rect;
     Rect clear_rect;
     Rect search_rect;
     Rect search_clear_rect;
@@ -340,6 +361,14 @@ typedef struct {
     Rect modal_field2_rect;
     Rect modal_cancel_rect;
     Rect modal_save_rect;
+
+    /* Settings modal layout rects */
+    Rect set_modal_rect;
+    Rect set_close_rect;
+    Rect set_theme_rects[6];
+    Rect set_tab_rects[TAB_COUNT];
+    Rect set_cfg_rect;
+    Rect set_done_rect;
 
     /* Rime-proxied search/input state */
     InputMode input_mode;
@@ -492,11 +521,86 @@ static void get_phrases_path(char *buf, size_t sz) {
     snprintf(buf, sz, "%s/.config/mint-toolbox/phrases.tsv", home);
 }
 
+static void get_config_path(char *buf, size_t sz) {
+    const char *home = getenv("HOME");
+    if (!home || !home[0]) home = "/tmp";
+    snprintf(buf, sz, "%s/.config/mint-toolbox/config.ini", home);
+}
+
+static void save_config_key(const char *key, const char *val) {
+    if (!key || !key[0] || !val) return;
+    ensure_config_dir();
+    char path[512], tmp_path[540];
+    get_config_path(path, sizeof(path));
+    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", path);
+
+    char lines[256][512];
+    int nlines = 0;
+    bool replaced = false;
+
+    FILE *fp = fopen(path, "r");
+    if (fp) {
+        char buf[512];
+        while (nlines < 255 && fgets(buf, sizeof(buf), fp)) {
+            size_t len = strlen(buf);
+            while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r')) buf[--len] = '\0';
+            char copy[512];
+            snprintf(copy, sizeof(copy), "%s", buf);
+            char *s = trim_ws(copy);
+            bool match = false;
+            if (s[0] && s[0] != '#' && s[0] != ';' && s[0] != '[') {
+                char *eq = strchr(s, '=');
+                if (eq) {
+                    *eq = '\0';
+                    if (strcasecmp(trim_ws(s), key) == 0) match = true;
+                }
+            }
+            if (match && !replaced) {
+                snprintf(lines[nlines++], sizeof(lines[0]), "%s=%s", key, val);
+                replaced = true;
+            } else if (!match) {
+                snprintf(lines[nlines++], sizeof(lines[0]), "%s", buf);
+            }
+        }
+        fclose(fp);
+    } else {
+        snprintf(lines[nlines++], sizeof(lines[0]), "# mint-toolbox 配置文件");
+    }
+
+    if (!replaced && nlines < 256) {
+        snprintf(lines[nlines++], sizeof(lines[0]), "%s=%s", key, val);
+    }
+
+    FILE *out = fopen(tmp_path, "w");
+    if (!out) return;
+    for (int i = 0; i < nlines; i++) {
+        fprintf(out, "%s\n", lines[i]);
+    }
+    fclose(out);
+    rename(tmp_path, path);
+}
+
+static void open_config_file_external(const AppState *st) {
+    ensure_config_dir();
+    char path[512];
+    get_config_path(path, sizeof(path));
+    if (access(path, F_OK) != 0) {
+        save_config_key("theme", st->theme.name ? st->theme.name : "mint-dark-green");
+        save_config_key("default_tab", MAIN_TAB_KEYS[st->default_tab]);
+    }
+    char cmd[2048];
+    snprintf(cmd, sizeof(cmd),
+             "(xdg-open \"%s\" || antigravity \"%s\" || code \"%s\") >/dev/null 2>&1 &",
+             path, path, path);
+    int rc = system(cmd);
+    (void)rc;
+}
+
 static void load_config(AppState *st) {
     const char *home = getenv("HOME");
     if (!home || !home[0]) return;
     char path[512];
-    snprintf(path, sizeof(path), "%s/.config/mint-toolbox/config.ini", home);
+    get_config_path(path, sizeof(path));
     FILE *fp = fopen(path, "r");
     if (!fp) return;
 
@@ -511,7 +615,10 @@ static void load_config(AppState *st) {
         char *v = trim_ws(eq);
 
         if (strcasecmp(k, "theme") == 0) apply_theme_preset(st, v);
-        else if (strcasecmp(k, "default_tab") == 0) st->tab = parse_tab_name(v, st->tab);
+        else if (strcasecmp(k, "default_tab") == 0) {
+            st->default_tab = parse_tab_name(v, st->default_tab);
+            st->tab = st->default_tab;
+        }
         else if (strcasecmp(k, "font") == 0 && v[0]) snprintf(st->ui_font, sizeof(st->ui_font), "%s", v);
         else if (strcasecmp(k, "emoji_font") == 0 && v[0]) snprintf(st->emoji_font, sizeof(st->emoji_font), "%s", v);
         else if (strcasecmp(k, "nerd_font") == 0 && v[0]) snprintf(st->nerd_font, sizeof(st->nerd_font), "%s", v);
@@ -1097,11 +1204,12 @@ static void compute_layout(AppState *st) {
     st->search_clear_rect = (Rect){ PX + PANEL_W - 92, PY + 11, 38, 24 };
     st->search_rect       = (Rect){ PX + 8, PY + 4, PANEL_W - 56, SEARCH_H - 8 };
 
-    /* Second row: clean underline navigation tabs */
+    /* Second row: clean underline navigation tabs + subtle settings icon at far right */
     double tab_y = PY + SEARCH_H;
     double tws[TAB_COUNT] = { 50, 58, 64, 50, 56, 50, 50 };
     double tx = PX + PAD_X - 4;
-    st->tab_track_rect = (Rect){ PX, tab_y, PANEL_W, TABBAR_H };
+    st->tab_track_rect    = (Rect){ PX, tab_y, PANEL_W, TABBAR_H };
+    st->settings_btn_rect = (Rect){ PX + PANEL_W - 39, tab_y + 5, 28, 28 };
     for (int i = 0; i < TAB_COUNT; i++) {
         st->tab_rects[i] = (Rect){ tx, tab_y, tws[i], TABBAR_H };
         tx += tws[i] + 6;
@@ -1134,6 +1242,24 @@ static void compute_layout(AppState *st) {
     st->modal_field2_rect = (Rect){ mx + 22, my + 140, mw - 44, 36 };
     st->modal_save_rect   = (Rect){ mx + mw - 110, my + mh - 46, 88, 32 };
     st->modal_cancel_rect = (Rect){ mx + mw - 186, my + mh - 46, 68, 32 };
+
+    /* Compact Settings Modal layout (centered inside panel) */
+    double smw = 446, smh = 274;
+    double smx = PX + (PANEL_W - smw) / 2.0;
+    double smy = PY + (PANEL_H - smh) / 2.0;
+    st->set_modal_rect = (Rect){ smx, smy, smw, smh };
+    st->set_close_rect = (Rect){ smx + smw - 36, smy + 12, 26, 26 };
+    double tcw = 126, tch = 36, tgx = 12, tgy = 10;
+    for (int i = 0; i < THEME_PRESET_COUNT && i < 6; i++) {
+        int r = i / 3, c = i % 3;
+        st->set_theme_rects[i] = (Rect){ smx + 22 + c * (tcw + tgx), smy + 72 + r * (tch + tgy), tcw, tch };
+    }
+    double dtw = 54, dtg = 4;
+    for (int i = 0; i < TAB_COUNT; i++) {
+        st->set_tab_rects[i] = (Rect){ smx + 22 + i * (dtw + dtg), smy + 186, dtw, 28 };
+    }
+    st->set_cfg_rect  = (Rect){ smx + 18, smy + smh - 42, 96, 28 };
+    st->set_done_rect = (Rect){ smx + smw - 86, smy + smh - 42, 64, 28 };
 
     int count = get_current_item_count(st);
     int cols, cw, ch, gap;
@@ -1237,6 +1363,40 @@ static void draw_search_icon(cairo_t *cr, Rect r, Color col) {
     cairo_move_to(cr, cx + rad * 0.72, cy + rad * 0.72);
     cairo_line_to(cr, cx + rad * 0.72 + 4.0, cy + rad * 0.72 + 4.0);
     cairo_stroke(cr);
+    cairo_restore(cr);
+}
+
+static void draw_settings_icon(cairo_t *cr, Rect r, Color col) {
+    double cx = r.x + r.w * 0.5;
+    double cy = r.y + r.h * 0.5;
+    double x0 = cx - 6.0, x1 = cx + 6.0;
+    double y1 = cy - 3.2, y2 = cy + 3.2;
+    double k1 = cx + 2.2, k2 = cx - 2.2;
+    double kr = 2.0;
+
+    cairo_save(cr);
+    set_color(cr, col);
+    cairo_set_line_width(cr, 1.35);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+
+    /* Top slider track + hollow thumb */
+    cairo_new_path(cr);
+    cairo_move_to(cr, x0, y1); cairo_line_to(cr, k1 - kr - 0.8, y1);
+    cairo_move_to(cr, k1 + kr + 0.8, y1); cairo_line_to(cr, x1, y1);
+    cairo_stroke(cr);
+    cairo_new_path(cr);
+    cairo_arc(cr, k1, y1, kr, 0, 2 * M_PI);
+    cairo_stroke(cr);
+
+    /* Bottom slider track + hollow thumb */
+    cairo_new_path(cr);
+    cairo_move_to(cr, x0, y2); cairo_line_to(cr, k2 - kr - 0.8, y2);
+    cairo_move_to(cr, k2 + kr + 0.8, y2); cairo_line_to(cr, x1, y2);
+    cairo_stroke(cr);
+    cairo_new_path(cr);
+    cairo_arc(cr, k2, y2, kr, 0, 2 * M_PI);
+    cairo_stroke(cr);
+
     cairo_restore(cr);
 }
 
@@ -1352,6 +1512,140 @@ static void render_phrase_modal(cairo_t *cr, const AppState *st,
     }
 }
 
+/* ==================== Compact Settings Modal ==================== */
+
+static void render_settings_modal(cairo_t *cr, const AppState *st,
+                                  const char *f_title, const char *f_lbl,
+                                  const char *f_btn, const char *f_btn_b) {
+    const Theme *th = &st->theme;
+
+    /* Calm scrim over panel */
+    cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, th->is_light ? 0.30 : 0.60);
+    cairo_rectangle(cr, PX, PY, PANEL_W, PANEL_H);
+    cairo_fill(cr);
+
+    Rect m = st->set_modal_rect;
+    draw_soft_shadow(cr, m.x, m.y, m.w, m.h, 12.0, th->is_light ? 1.2 : 2.2);
+
+    /* Flat elevated modal surface */
+    rounded_rect(cr, m.x, m.y, m.w, m.h, 12.0);
+    set_color(cr, th->bg_top);
+    cairo_fill_preserve(cr);
+    set_color(cr, th->border);
+    cairo_set_line_width(cr, 1.0);
+    cairo_stroke(cr);
+
+    /* Modal header */
+    draw_text_left(cr, f_title, "外观与偏好", m.x + 22, m.y + 18, 220, th->text);
+    if (st->hover_set_close) {
+        rounded_rect(cr, st->set_close_rect.x, st->set_close_rect.y,
+                     st->set_close_rect.w, st->set_close_rect.h, 6);
+        set_hover_tint(cr, th, 0.10, 0.07);
+        cairo_fill(cr);
+    }
+    draw_close_x(cr, st->set_close_rect, st->hover_set_close ? th->text : th->text_muted);
+
+    /* Section 1: 主题 (2x3 swatch grid) */
+    draw_text_left(cr, f_lbl, "主题配色", m.x + 22, m.y + 50, 200, th->text_sub);
+    for (int i = 0; i < THEME_PRESET_COUNT && i < 6; i++) {
+        Rect r = st->set_theme_rects[i];
+        bool active = (th->name && strcasecmp(th->name, THEME_PRESETS[i].name) == 0);
+        bool hovered = (st->hover_set_theme == i);
+
+        rounded_rect(cr, r.x, r.y, r.w, r.h, 8);
+        if (active) {
+            set_color(cr, th->accent_soft);
+            cairo_fill_preserve(cr);
+            set_color(cr, th->accent);
+            cairo_set_line_width(cr, 1.3);
+            cairo_stroke(cr);
+        } else {
+            if (hovered) {
+                set_hover_tint(cr, th, 0.08, 0.055);
+            } else {
+                set_color(cr, th->well_bg);
+            }
+            cairo_fill_preserve(cr);
+            set_color(cr, th->divider);
+            cairo_set_line_width(cr, 1.0);
+            cairo_stroke(cr);
+        }
+
+        /* Crisp 2-tone split circular swatch (surface + accent) */
+        double sx = r.x + 20.0, sy = r.y + r.h * 0.5, sr = 7.5;
+        cairo_save(cr);
+        cairo_arc(cr, sx, sy, sr, 0, 2 * M_PI);
+        cairo_clip(cr);
+        set_color(cr, THEME_PRESETS[i].bg_top);
+        cairo_rectangle(cr, sx - sr, sy - sr, sr, sr * 2);
+        cairo_fill(cr);
+        set_color(cr, THEME_PRESETS[i].accent);
+        cairo_rectangle(cr, sx, sy - sr, sr, sr * 2);
+        cairo_fill(cr);
+        cairo_restore(cr);
+
+        cairo_new_path(cr);
+        cairo_arc(cr, sx, sy, sr, 0, 2 * M_PI);
+        cairo_set_source_rgba(cr, th->is_light ? 0.0 : 1.0,
+                              th->is_light ? 0.0 : 1.0,
+                              th->is_light ? 0.0 : 1.0, 0.22);
+        cairo_set_line_width(cr, 0.9);
+        cairo_stroke(cr);
+
+        draw_text_left(cr, active ? f_btn_b : f_btn, THEME_LABELS[i],
+                       r.x + 36, r.y + 10, r.w - 44, active ? th->text : th->text_sub);
+    }
+
+    /* Section 2: 默认打开标签页 */
+    draw_text_left(cr, f_lbl, "默认打开标签页", m.x + 22, m.y + 164, 220, th->text_sub);
+    for (int i = 0; i < TAB_COUNT; i++) {
+        Rect tr = st->set_tab_rects[i];
+        bool active = ((int)st->default_tab == i);
+        bool hovered = (st->hover_set_tab == i);
+        rounded_rect(cr, tr.x, tr.y, tr.w, tr.h, 6);
+        if (active) {
+            set_color(cr, th->accent_soft);
+            cairo_fill_preserve(cr);
+            set_color(cr, th->accent);
+            cairo_set_line_width(cr, 1.2);
+            cairo_stroke(cr);
+            draw_text_centered(cr, f_btn_b, MAIN_TAB_NAMES[i], tr, th->text, false);
+        } else {
+            if (hovered) {
+                set_hover_tint(cr, th, 0.08, 0.055);
+                cairo_fill(cr);
+            } else {
+                set_color(cr, th->well_bg);
+                cairo_fill_preserve(cr);
+                set_color(cr, th->divider);
+                cairo_set_line_width(cr, 0.8);
+                cairo_stroke(cr);
+            }
+            draw_text_centered(cr, f_btn, MAIN_TAB_NAMES[i], tr, hovered ? th->text : th->text_sub, false);
+        }
+    }
+
+    /* Subtle divider above modal footer */
+    set_color(cr, th->divider);
+    cairo_rectangle(cr, m.x + 1, m.y + m.h - 52, m.w - 2, 1);
+    cairo_fill(cr);
+
+    /* Footer: ghost Open Config + Done button */
+    Rect rc = st->set_cfg_rect;
+    if (st->hover_set_cfg) {
+        rounded_rect(cr, rc.x, rc.y, rc.w, rc.h, 6);
+        set_hover_tint(cr, th, 0.08, 0.06);
+        cairo_fill(cr);
+    }
+    draw_text_centered(cr, f_btn, "打开配置文件", rc, st->hover_set_cfg ? th->text : th->text_muted, false);
+
+    Rect rd = st->set_done_rect;
+    rounded_rect(cr, rd.x, rd.y, rd.w, rd.h, 6);
+    set_color(cr, st->hover_set_done ? th->accent_hi : th->accent);
+    cairo_fill(cr);
+    draw_text_centered(cr, f_btn_b, "完成", rd, th->accent_text, false);
+}
+
 /* ==================== Restrained Native UI Renderer ==================== */
 
 static void render_ui(cairo_t *cr, AppState *st) {
@@ -1399,8 +1693,9 @@ static void render_ui(cairo_t *cr, AppState *st) {
     cairo_rectangle(cr, PX, PY, PANEL_W, PANEL_H);
     cairo_fill(cr);
 
+    bool any_modal = (st->phrase_modal_open || st->settings_modal_open);
     /* ==================== Row 1: Flush Search Bar (Leads the Job) ==================== */
-    bool search_focus = (!st->phrase_modal_open && st->input_mode == INPUT_SEARCH);
+    bool search_focus = (!any_modal && st->input_mode == INPUT_SEARCH);
     Rect sicon_r = { PX + PAD_X - 2, PY + 8, 26, 30 };
     draw_search_icon(cr, sicon_r, search_focus ? th->accent : th->text_muted);
 
@@ -1435,12 +1730,12 @@ static void render_ui(cairo_t *cr, AppState *st) {
     }
 
     /* Window close button */
-    if (!st->phrase_modal_open && st->hover_close) {
+    if (!any_modal && st->hover_close) {
         rounded_rect(cr, st->close_rect.x, st->close_rect.y, st->close_rect.w, st->close_rect.h, 7);
         set_hover_tint(cr, th, 0.10, 0.07);
         cairo_fill(cr);
     }
-    draw_close_x(cr, st->close_rect, (!st->phrase_modal_open && st->hover_close) ? th->text : th->text_muted);
+    draw_close_x(cr, st->close_rect, (!any_modal && st->hover_close) ? th->text : th->text_muted);
 
     /* Crisp 1px bottom hairline under search bar (accented only when search focused) */
     set_color(cr, search_focus ? th->accent : th->divider);
@@ -1456,7 +1751,7 @@ static void render_ui(cairo_t *cr, AppState *st) {
     for (int i = 0; i < TAB_COUNT; i++) {
         Rect tr = st->tab_rects[i];
         bool active = (!is_search_active(st) && (int)st->tab == i);
-        bool hovered = (!st->phrase_modal_open && st->hover_tab == i);
+        bool hovered = (!any_modal && st->hover_tab == i);
         draw_text_centered(cr, active ? f_tab_b : f_tab, MAIN_TAB_NAMES[i], tr,
                            active ? th->text : (hovered ? th->text_sub : th->text_muted), false);
         if (active) {
@@ -1466,6 +1761,16 @@ static void render_ui(cairo_t *cr, AppState *st) {
             cairo_fill(cr);
         }
     }
+
+    /* Subtle restrained settings icon tucked at far right of tab strip */
+    if (!any_modal && st->hover_settings) {
+        rounded_rect(cr, st->settings_btn_rect.x, st->settings_btn_rect.y,
+                     st->settings_btn_rect.w, st->settings_btn_rect.h, 6);
+        set_hover_tint(cr, th, 0.09, 0.065);
+        cairo_fill(cr);
+    }
+    draw_settings_icon(cr, st->settings_btn_rect,
+                       st->settings_modal_open ? th->accent : ((!any_modal && st->hover_settings) ? th->text : th->text_muted));
 
     /* ==================== Row 3: Quiet Sub-category / Action Bar ==================== */
     int sc = 0;
@@ -1518,7 +1823,7 @@ static void render_ui(cairo_t *cr, AppState *st) {
         for (int i = 0; i < sc && i < 10; i++) {
             Rect sbr = st->sub_rects[i];
             bool active = (i == cur_sub);
-            bool hovered = (!st->phrase_modal_open && i == st->hover_sub);
+            bool hovered = (!any_modal && i == st->hover_sub);
             if (active) {
                 rounded_rect(cr, sbr.x, sbr.y, sbr.w, sbr.h, 6);
                 set_hover_tint(cr, th, 0.09, 0.065);
@@ -1565,7 +1870,7 @@ static void render_ui(cairo_t *cr, AppState *st) {
             };
             if (ir.y + ir.h < GRID_TOP || ir.y > GRID_BOTTOM) continue;
 
-            bool hovered = (!st->phrase_modal_open && i == st->hover_item);
+            bool hovered = (!any_modal && i == st->hover_item);
             bool flashed = (i == st->flash_item && st->flash_ticks > 0);
 
             /* Borderless at rest: only hover or click-flash paints a surface */
@@ -1642,7 +1947,7 @@ static void render_ui(cairo_t *cr, AppState *st) {
     cairo_rectangle(cr, PX, fy, PANEL_W, 1);
     cairo_fill(cr);
 
-    if (!st->phrase_modal_open && count > 0) {
+    if (!any_modal && count > 0) {
         if (st->hover_item >= 0 && st->hover_item < count) {
             st->last_footer_item = st->hover_item;
         }
@@ -1670,9 +1975,11 @@ static void render_ui(cairo_t *cr, AppState *st) {
         }
     }
 
-    /* Dedicated Add-Phrase Modal Overlay (drawn inside panel clip) */
+    /* Modal Overlays (drawn inside panel clip) */
     if (st->phrase_modal_open) {
         render_phrase_modal(cr, st, f_title, f_sub, f_foot_ui, f_sub, f_sub_b);
+    } else if (st->settings_modal_open) {
+        render_settings_modal(cr, st, f_title, f_sub, f_sub, f_sub_b);
     }
 
     cairo_restore(cr); /* End panel clip */
@@ -1824,6 +2131,7 @@ static void print_help(void) {
         "                         nerdfont, phrases, time\n"
         "  --search <query>       Launch or preview with initial search query\n"
         "  --preview-modal        Show dedicated add-phrase modal in preview PNG\n"
+        "  --preview-settings     Show compact settings modal in preview PNG\n"
         "  --render-preview <png> Render offscreen preview PNG and exit\n"
         "  --audit-glyphs         Verify all built-in items render with 0 missing glyphs\n"
         "  --version              Show version\n"
@@ -1838,6 +2146,7 @@ int main(int argc, char **argv) {
     const char *cli_tab = NULL;
     const char *cli_search = NULL;
     bool preview_modal = false;
+    bool preview_settings = false;
     bool audit_glyphs = false;
 
     for (int i = 1; i < argc; i++) {
@@ -1857,6 +2166,8 @@ int main(int argc, char **argv) {
             cli_search = argv[++i];
         } else if (strcmp(argv[i], "--preview-modal") == 0) {
             preview_modal = true;
+        } else if (strcmp(argv[i], "--preview-settings") == 0) {
+            preview_settings = true;
         } else if (strcmp(argv[i], "--audit-glyphs") == 0) {
             audit_glyphs = true;
         }
@@ -1869,10 +2180,14 @@ int main(int argc, char **argv) {
     snprintf(st.emoji_font, sizeof(st.emoji_font), "%s", DEFAULT_EMOJI_FONT);
     snprintf(st.nerd_font, sizeof(st.nerd_font), "%s", DEFAULT_NERD_FONT);
     st.tab = TAB_EMOJI;
+    st.default_tab = TAB_EMOJI;
     st.hover_tab = -1;
     st.hover_sub = -1;
     st.hover_item = -1;
+    st.last_footer_item = -1;
     st.hover_del_idx = -1;
+    st.hover_set_theme = -1;
+    st.hover_set_tab = -1;
     st.flash_item = -1;
     st.has_argb = true;
 
@@ -1952,6 +2267,8 @@ int main(int argc, char **argv) {
             st.phrase_modal_field = 0;
             snprintf(st.phrase_text_buf, sizeof(st.phrase_text_buf), "好的，马上安排处理！");
             snprintf(st.phrase_desc_buf, sizeof(st.phrase_desc_buf), "工作回复");
+        } else if (preview_settings) {
+            st.settings_modal_open = true;
         }
         st.hover_item = (get_current_item_count(&st) > 0) ? 0 : -1;
         cairo_surface_t *surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, WIN_W, WIN_H);
@@ -2136,9 +2453,11 @@ int main(int argc, char **argv) {
             } else if (ev.type == LeaveNotify) {
                 if (!st.dragging) {
                     st.hover_tab = -1; st.hover_sub = -1; st.hover_item = -1; st.hover_del_idx = -1;
-                    st.hover_close = false; st.hover_clear = false; st.hover_search = false;
+                    st.hover_close = false; st.hover_settings = false; st.hover_clear = false; st.hover_search = false;
                     st.hover_search_clear = false; st.hover_add_phrase = false; st.hover_edit_phrase = false;
                     st.hover_modal_close = false; st.hover_modal_cancel = false; st.hover_modal_save = false;
+                    st.hover_set_close = false; st.hover_set_theme = -1; st.hover_set_tab = -1;
+                    st.hover_set_cfg = false; st.hover_set_done = false;
                     need_redraw = true;
                 }
             } else if (ev.type == MotionNotify) {
@@ -2164,15 +2483,35 @@ int main(int argc, char **argv) {
                     }
                     continue;
                 }
+                if (st.settings_modal_open) {
+                    bool hsc = rect_contains(st.set_close_rect, mx, my);
+                    bool hcfg = rect_contains(st.set_cfg_rect, mx, my);
+                    bool hdn = rect_contains(st.set_done_rect, mx, my);
+                    int hth = -1, htb = -1;
+                    for (int i = 0; i < THEME_PRESET_COUNT && i < 6; i++) {
+                        if (rect_contains(st.set_theme_rects[i], mx, my)) { hth = i; break; }
+                    }
+                    for (int i = 0; i < TAB_COUNT; i++) {
+                        if (rect_contains(st.set_tab_rects[i], mx, my)) { htb = i; break; }
+                    }
+                    if (hsc != st.hover_set_close || hcfg != st.hover_set_cfg || hdn != st.hover_set_done ||
+                        hth != st.hover_set_theme || htb != st.hover_set_tab) {
+                        st.hover_set_close = hsc; st.hover_set_cfg = hcfg; st.hover_set_done = hdn;
+                        st.hover_set_theme = hth; st.hover_set_tab = htb;
+                        need_redraw = true;
+                    }
+                    continue;
+                }
 
                 int nt = -1, ns = -1, ni = -1, ndel = -1;
                 bool nc = rect_contains(st.close_rect, mx, my);
+                bool nset = rect_contains(st.settings_btn_rect, mx, my);
                 bool nsc = (st.input_mode == INPUT_SEARCH && rect_contains(st.search_clear_rect, mx, my));
                 bool nsr = (!nsc && rect_contains(st.search_rect, mx, my));
                 bool nclr = (!is_search_active(&st) && st.tab == TAB_RECENT && st.recent_count > 0 && rect_contains(st.clear_rect, mx, my));
                 bool nadd = (!is_search_active(&st) && st.tab == TAB_PHRASES && rect_contains(st.add_phrase_rect, mx, my));
                 bool nedt = (!is_search_active(&st) && st.tab == TAB_PHRASES && rect_contains(st.edit_phrase_rect, mx, my));
-                if (!nc && !nsc && !nsr && !nclr && !nadd && !nedt) {
+                if (!nc && !nset && !nsc && !nsr && !nclr && !nadd && !nedt) {
                     for (int i = 0; i < TAB_COUNT; i++) {
                         if (rect_contains(st.tab_rects[i], mx, my)) { nt = i; break; }
                     }
@@ -2184,11 +2523,11 @@ int main(int argc, char **argv) {
                     if (is_del) ndel = ni;
                 }
                 if (nt != st.hover_tab || ns != st.hover_sub || ni != st.hover_item ||
-                    ndel != st.hover_del_idx || nc != st.hover_close || nclr != st.hover_clear ||
-                    nsr != st.hover_search || nsc != st.hover_search_clear ||
+                    ndel != st.hover_del_idx || nc != st.hover_close || nset != st.hover_settings ||
+                    nclr != st.hover_clear || nsr != st.hover_search || nsc != st.hover_search_clear ||
                     nadd != st.hover_add_phrase || nedt != st.hover_edit_phrase) {
                     st.hover_tab = nt; st.hover_sub = ns; st.hover_item = ni; st.hover_del_idx = ndel;
-                    st.hover_close = nc; st.hover_clear = nclr; st.hover_search = nsr;
+                    st.hover_close = nc; st.hover_settings = nset; st.hover_clear = nclr; st.hover_search = nsr;
                     st.hover_search_clear = nsc; st.hover_add_phrase = nadd; st.hover_edit_phrase = nedt;
                     need_redraw = true;
                 }
@@ -2224,6 +2563,45 @@ int main(int argc, char **argv) {
                     continue;
                 }
 
+                /* Compact Settings Modal click handling */
+                if (st.settings_modal_open) {
+                    if (btn == Button3) {
+                        st.settings_modal_open = false;
+                        need_redraw = true;
+                        continue;
+                    }
+                    if (btn != Button1) continue;
+                    if (rect_contains(st.set_close_rect, mx, my) ||
+                        rect_contains(st.set_done_rect, mx, my) ||
+                        !rect_contains(st.set_modal_rect, mx, my)) {
+                        st.settings_modal_open = false;
+                        need_redraw = true;
+                        continue;
+                    }
+                    if (rect_contains(st.set_cfg_rect, mx, my)) {
+                        open_config_file_external(&st);
+                        g_should_quit = 1;
+                        break;
+                    }
+                    for (int i = 0; i < THEME_PRESET_COUNT && i < 6; i++) {
+                        if (rect_contains(st.set_theme_rects[i], mx, my)) {
+                            st.theme = THEME_PRESETS[i];
+                            save_config_key("theme", THEME_PRESETS[i].name);
+                            need_redraw = true;
+                            break;
+                        }
+                    }
+                    for (int i = 0; i < TAB_COUNT; i++) {
+                        if (rect_contains(st.set_tab_rects[i], mx, my)) {
+                            st.default_tab = (MainTab)i;
+                            save_config_key("default_tab", MAIN_TAB_KEYS[i]);
+                            need_redraw = true;
+                            break;
+                        }
+                    }
+                    continue;
+                }
+
                 if (btn == Button3) {
                     g_should_quit = 1;
                     break;
@@ -2251,6 +2629,18 @@ int main(int argc, char **argv) {
                 if (rect_contains(st.close_rect, mx, my)) {
                     g_should_quit = 1;
                     break;
+                }
+
+                if (rect_contains(st.settings_btn_rect, mx, my)) {
+                    if (st.input_mode != INPUT_NONE) set_input_mode(&st, INPUT_NONE);
+                    st.settings_modal_open = true;
+                    st.hover_set_close = false;
+                    st.hover_set_theme = -1;
+                    st.hover_set_tab = -1;
+                    st.hover_set_cfg = false;
+                    st.hover_set_done = false;
+                    need_redraw = true;
+                    continue;
                 }
 
                 if (st.input_mode == INPUT_SEARCH && rect_contains(st.search_clear_rect, mx, my)) {
