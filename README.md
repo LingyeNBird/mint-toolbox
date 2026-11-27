@@ -6,17 +6,18 @@
 
 <p align="center">
   <img src="assets/preview-emoji.png" width="48%" alt="Emoji 深色碧月青预览" />
-  <img src="assets/preview-light.png" width="48%" alt="Emoji 浅色碧皓青预览" />
+  <img src="assets/preview-search.png" width="48%" alt="跨分类中英文实时检索预览" />
 </p>
 <p align="center">
   <img src="assets/preview-nerdfont.png" width="48%" alt="Nerd Font 图标预览" />
-  <img src="assets/preview-phrases.png" width="48%" alt="自定义短语预览" />
+  <img src="assets/preview-phrases.png" width="48%" alt="自定义短语管理预览" />
 </p>
 
 ## 核心特性
 
 - **极简原生，零重型依赖**：纯 C + X11 / Cairo / Pango 编写，无 Electron / Python 运行时依赖，毫秒级弹出，32-bit ARGB 抗锯齿圆角。
 - **不抢焦点，支持连续点选**：采用与 `Fcitx5 Input Window` 一致的 `override_redirect` 浮窗机制，自动贴近候选框/光标弹出；点击项目立即上屏并保持窗口打开方便连点，点窗外、点 `×`、右键、按 `Esc` 或直接继续打字均自动关闭。
+- **Rime 代理输入（中英文跨分类检索 & 内嵌添加短语）**：点一下顶栏搜索框或「`+ 添加`」，直接利用你的 Rime 输入法输入中文（空格/数字选词）或英文（回车/英文模式），实时检索 Emoji / 颜文字 / 符号 / Nerd Font / 短语，全程不抢宿主焦点、不向宿主输入框泄漏字符。
 - **零剪贴板依赖（WSLg 友好）**：点选内容后通过原子临时文件 + XTest 信号键触发 Rime Lua 的 `engine:commit_text()` **直接原生上屏**，不污染用户剪贴板，彻底规避 WSLg Weston 剪贴板死锁问题。
 - **七大功能标签页**：
   - **最近**：自动持久化最近使用的 48 项（`~/.local/share/mint-toolbox/recent.tsv`），支持一键清空。
@@ -112,9 +113,11 @@ mint-toolbox --theme nord
 mint-toolbox --theme mint-light-green --tab nerdfont
 ```
 
-### 2. 自定义短语
+### 2. 自定义短语（支持面板内直接增删）
 
-编辑 `~/.config/mint-toolbox/phrases.tsv`（示例见 [examples/phrases.tsv](examples/phrases.tsv)），每行格式为 `上屏内容<Tab>说明`：
+- **面板内新建**：切到「短语」页点击 **`+ 添加`** → 输入短语内容（回车）→ 输入备注说明（回车保存，留空默认“常用短语”）。
+- **面板内删除**：鼠标悬停在短语卡片上，点击右上角 **`×`** 即可删除。
+- **批量编辑**：点击「短语」页右上角 **`编辑文件`**，或直接编辑 `~/.config/mint-toolbox/phrases.tsv`（示例见 [examples/phrases.tsv](examples/phrases.tsv)），每行格式为 `上屏内容<Tab>说明`：
 
 ```tsv
 收到，马上处理！	工作回复

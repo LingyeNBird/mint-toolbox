@@ -61,7 +61,7 @@ static const ToolItem NF_GIT_TERM[] = {
     {"\uf462", "检查通过 nf-oct-check_circle"}, {"\uf467", "错误红叉 nf-oct-x_circle"},
     {"\uf421", "警告三角 nf-oct-alert"}, {"\uf449", "信息圆标 nf-oct-info"},
     {"\uf490", "分支图 nf-oct-git_branch"}, {"\uf418", "同步拉取 nf-oct-sync"},
-    {"\uf489", "火箭发布 nf-oct-rocket"}, {"\uf413", "文件夹目录 nf-oct-file_directory"}
+    {"\uf427", "火箭发布 nf-oct-rocket"}, {"\uf413", "文件夹目录 nf-oct-file_directory"}
 };
 
 static const ToolItem NF_FILES_MEDIA[] = {
