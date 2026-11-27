@@ -2,8 +2,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <ctype.h>
 #include <unistd.h>
 #include <signal.h>
 #include <time.h>
@@ -23,17 +25,20 @@
 
 #include "items.h"
 
+#define APP_VERSION     "1.0.0"
+
 /* Runtime IPC paths */
 #define PID_FILE        "/tmp/mint-toolbox.pid"
 #define RESULT_FILE     "/tmp/mint-toolbox-result.txt"
 #define RESULT_TMP_FILE "/tmp/mint-toolbox-result.txt.tmp"
 
-/* Recent history limits */
+/* Limits */
 #define MAX_RECENT      48
+#define MAX_PHRASES     256
 
 /* Window geometry */
-#define WIN_W       540
-#define WIN_H       400
+#define WIN_W       584
+#define WIN_H       408
 #define CORNER_R    12.0
 #define HEADER_H    46
 #define SUBBAR_H    36
@@ -43,23 +48,135 @@
 #define GRID_H      (GRID_BOTTOM - GRID_TOP)
 #define PAD_X       12
 
-/* Palette: 碧月青 (Mint Dark Green) */
+/* Cross-distro generic font fallback chains */
+#define DEFAULT_UI_FONT    "Noto Sans CJK SC, WenQuanYi Micro Hei, Sans"
+#define DEFAULT_EMOJI_FONT "Noto Color Emoji"
+#define DEFAULT_NERD_FONT  "Symbols Nerd Font Mono, Symbols Nerd Font"
+
 typedef struct { double r, g, b, a; } Color;
 
-static const Color C_BG          = {0x2f/255.0, 0x31/255.0, 0x32/255.0, 0.98};
-static const Color C_HEADER_BG   = {0x27/255.0, 0x29/255.0, 0x2a/255.0, 0.99};
-static const Color C_FOOTER_BG   = {0x29/255.0, 0x2b/255.0, 0x2c/255.0, 0.99};
-static const Color C_BORDER      = {0x4a/255.0, 0x52/255.0, 0x4f/255.0, 1.0};
-static const Color C_DIVIDER     = {0x3e/255.0, 0x43/255.0, 0x41/255.0, 1.0};
-static const Color C_MINT        = {0x1c/255.0, 0xc8/255.0, 0x83/255.0, 1.0}; /* #1cc883 */
-static const Color C_MINT_SOFT   = {0x1c/255.0, 0xc8/255.0, 0x83/255.0, 0.18};
-static const Color C_MINT_DARK   = {0x0e/255.0, 0x25/255.0, 0x1c/255.0, 1.0};
-static const Color C_TILE_BG     = {0x3a/255.0, 0x3d/255.0, 0x3e/255.0, 1.0};
-static const Color C_TILE_HOVER  = {0x32/255.0, 0x4b/255.0, 0x42/255.0, 1.0};
-static const Color C_TEXT        = {0xe8/255.0, 0xe8/255.0, 0xe8/255.0, 1.0};
-static const Color C_TEXT_SUB    = {0xb0/255.0, 0xb8/255.0, 0xb5/255.0, 1.0};
-static const Color C_TEXT_MUTED  = {0x88/255.0, 0x92/255.0, 0x8e/255.0, 1.0};
-static const Color C_CLOSE_HOVER = {0xd9/255.0, 0x53/255.0, 0x4f/255.0, 1.0};
+typedef struct {
+    const char *name;
+    Color bg;
+    Color header_bg;
+    Color footer_bg;
+    Color border;
+    Color divider;
+    Color accent;
+    Color accent_soft;
+    Color accent_text;
+    Color tile_bg;
+    Color tile_hover;
+    Color text;
+    Color text_sub;
+    Color text_muted;
+    Color close_hover;
+} Theme;
+
+static const Theme THEME_PRESETS[] = {
+    {
+        .name        = "mint-dark-green", /* 碧月青（默认） */
+        .bg          = {0x2f/255.0, 0x31/255.0, 0x32/255.0, 0.98},
+        .header_bg   = {0x27/255.0, 0x29/255.0, 0x2a/255.0, 0.99},
+        .footer_bg   = {0x29/255.0, 0x2b/255.0, 0x2c/255.0, 0.99},
+        .border      = {0x4a/255.0, 0x52/255.0, 0x4f/255.0, 1.0},
+        .divider     = {0x3e/255.0, 0x43/255.0, 0x41/255.0, 1.0},
+        .accent      = {0x1c/255.0, 0xc8/255.0, 0x83/255.0, 1.0},
+        .accent_soft = {0x1c/255.0, 0xc8/255.0, 0x83/255.0, 0.18},
+        .accent_text = {0x0e/255.0, 0x25/255.0, 0x1c/255.0, 1.0},
+        .tile_bg     = {0x3a/255.0, 0x3d/255.0, 0x3e/255.0, 1.0},
+        .tile_hover  = {0x32/255.0, 0x4b/255.0, 0x42/255.0, 1.0},
+        .text        = {0xe8/255.0, 0xe8/255.0, 0xe8/255.0, 1.0},
+        .text_sub    = {0xb0/255.0, 0xb8/255.0, 0xb5/255.0, 1.0},
+        .text_muted  = {0x88/255.0, 0x92/255.0, 0x8e/255.0, 1.0},
+        .close_hover = {0xd9/255.0, 0x53/255.0, 0x4f/255.0, 1.0},
+    },
+    {
+        .name        = "mint-light-green", /* 碧皓青 */
+        .bg          = {0xf2/255.0, 0xf4/255.0, 0xf3/255.0, 0.99},
+        .header_bg   = {0xe7/255.0, 0xeb/255.0, 0xe9/255.0, 0.99},
+        .footer_bg   = {0xea/255.0, 0xee/255.0, 0xec/255.0, 0.99},
+        .border      = {0xc8/255.0, 0xd4/255.0, 0xce/255.0, 1.0},
+        .divider     = {0xd7/255.0, 0xe0/255.0, 0xdc/255.0, 1.0},
+        .accent      = {0x4f/255.0, 0xae/255.0, 0x7b/255.0, 1.0},
+        .accent_soft = {0x4f/255.0, 0xae/255.0, 0x7b/255.0, 0.16},
+        .accent_text = {0xff/255.0, 0xff/255.0, 0xff/255.0, 1.0},
+        .tile_bg     = {0xff/255.0, 0xff/255.0, 0xff/255.0, 1.0},
+        .tile_hover  = {0xe5/255.0, 0xf4/255.0, 0xec/255.0, 1.0},
+        .text        = {0x2b/255.0, 0x30/255.0, 0x2e/255.0, 1.0},
+        .text_sub    = {0x5b/255.0, 0x66/255.0, 0x61/255.0, 1.0},
+        .text_muted  = {0x7c/255.0, 0x87/255.0, 0x82/255.0, 1.0},
+        .close_hover = {0xd9/255.0, 0x53/255.0, 0x4f/255.0, 1.0},
+    },
+    {
+        .name        = "mint-dark-blue", /* 黑水鸭 */
+        .bg          = {0x35/255.0, 0x38/255.0, 0x3b/255.0, 0.98},
+        .header_bg   = {0x2c/255.0, 0x2f/255.0, 0x32/255.0, 0.99},
+        .footer_bg   = {0x2e/255.0, 0x31/255.0, 0x34/255.0, 0.99},
+        .border      = {0x4c/255.0, 0x54/255.0, 0x58/255.0, 1.0},
+        .divider     = {0x41/255.0, 0x46/255.0, 0x4a/255.0, 1.0},
+        .accent      = {0x1a/255.0, 0xc0/255.0, 0xc6/255.0, 1.0},
+        .accent_soft = {0x1a/255.0, 0xc0/255.0, 0xc6/255.0, 0.18},
+        .accent_text = {0x0b/255.0, 0x24/255.0, 0x26/255.0, 1.0},
+        .tile_bg     = {0x42/255.0, 0x46/255.0, 0x49/255.0, 1.0},
+        .tile_hover  = {0x31/255.0, 0x4e/255.0, 0x52/255.0, 1.0},
+        .text        = {0xef/255.0, 0xef/255.0, 0xef/255.0, 1.0},
+        .text_sub    = {0xb4/255.0, 0xbc/255.0, 0xc0/255.0, 1.0},
+        .text_muted  = {0x8b/255.0, 0x95/255.0, 0x99/255.0, 1.0},
+        .close_hover = {0xd9/255.0, 0x53/255.0, 0x4f/255.0, 1.0},
+    },
+    {
+        .name        = "mint-light-blue", /* 蓝水鸭 */
+        .bg          = {0xf2/255.0, 0xf4/255.0, 0xf7/255.0, 0.99},
+        .header_bg   = {0xe7/255.0, 0xeb/255.0, 0xf2/255.0, 0.99},
+        .footer_bg   = {0xea/255.0, 0xee/255.0, 0xf4/255.0, 0.99},
+        .border      = {0xc8/255.0, 0xd1/255.0, 0xde/255.0, 1.0},
+        .divider     = {0xd7/255.0, 0xdf/255.0, 0xea/255.0, 1.0},
+        .accent      = {0x64/255.0, 0x95/255.0, 0xed/255.0, 1.0},
+        .accent_soft = {0x64/255.0, 0x95/255.0, 0xed/255.0, 0.16},
+        .accent_text = {0xff/255.0, 0xff/255.0, 0xff/255.0, 1.0},
+        .tile_bg     = {0xff/255.0, 0xff/255.0, 0xff/255.0, 1.0},
+        .tile_hover  = {0xe8/255.0, 0xf0/255.0, 0xfd/255.0, 1.0},
+        .text        = {0x2e/255.0, 0x33/255.0, 0x3b/255.0, 1.0},
+        .text_sub    = {0x5d/255.0, 0x67/255.0, 0x76/255.0, 1.0},
+        .text_muted  = {0x7e/255.0, 0x89/255.0, 0x99/255.0, 1.0},
+        .close_hover = {0xd9/255.0, 0x53/255.0, 0x4f/255.0, 1.0},
+    },
+    {
+        .name        = "nord", /* 远山 */
+        .bg          = {0xec/255.0, 0xef/255.0, 0xf4/255.0, 0.99},
+        .header_bg   = {0xe5/255.0, 0xe9/255.0, 0xf0/255.0, 0.99},
+        .footer_bg   = {0xe5/255.0, 0xe9/255.0, 0xf0/255.0, 0.99},
+        .border      = {0xc5/255.0, 0xce/255.0, 0xdc/255.0, 1.0},
+        .divider     = {0xd8/255.0, 0xde/255.0, 0xe9/255.0, 1.0},
+        .accent      = {0x5e/255.0, 0x81/255.0, 0xac/255.0, 1.0},
+        .accent_soft = {0x8f/255.0, 0xbc/255.0, 0xbb/255.0, 0.25},
+        .accent_text = {0xff/255.0, 0xff/255.0, 0xff/255.0, 1.0},
+        .tile_bg     = {0xf8/255.0, 0xfa/255.0, 0xfc/255.0, 1.0},
+        .tile_hover  = {0xe2/255.0, 0xee/255.0, 0xf0/255.0, 1.0},
+        .text        = {0x2e/255.0, 0x34/255.0, 0x40/255.0, 1.0},
+        .text_sub    = {0x4c/255.0, 0x56/255.0, 0x6a/255.0, 1.0},
+        .text_muted  = {0x6c/255.0, 0x76/255.0, 0x8a/255.0, 1.0},
+        .close_hover = {0xbf/255.0, 0x61/255.0, 0x6a/255.0, 1.0},
+    },
+    {
+        .name        = "mojave-dark", /* 沙漠夜 */
+        .bg          = {0x25/255.0, 0x23/255.0, 0x20/255.0, 0.98},
+        .header_bg   = {0x1e/255.0, 0x1c/255.0, 0x1a/255.0, 0.99},
+        .footer_bg   = {0x20/255.0, 0x1e/255.0, 0x1c/255.0, 0.99},
+        .border      = {0x44/255.0, 0x40/255.0, 0x3b/255.0, 1.0},
+        .divider     = {0x35/255.0, 0x32/255.0, 0x2e/255.0, 1.0},
+        .accent      = {0x00/255.0, 0x68/255.0, 0xd6/255.0, 1.0},
+        .accent_soft = {0x00/255.0, 0x68/255.0, 0xd6/255.0, 0.22},
+        .accent_text = {0xff/255.0, 0xff/255.0, 0xff/255.0, 1.0},
+        .tile_bg     = {0x32/255.0, 0x2f/255.0, 0x2c/255.0, 1.0},
+        .tile_hover  = {0x26/255.0, 0x3a/255.0, 0x52/255.0, 1.0},
+        .text        = {0xee/255.0, 0xed/255.0, 0xec/255.0, 1.0},
+        .text_sub    = {0xb0/255.0, 0xae/255.0, 0xab/255.0, 1.0},
+        .text_muted  = {0x88/255.0, 0x86/255.0, 0x82/255.0, 1.0},
+        .close_hover = {0xd9/255.0, 0x53/255.0, 0x4f/255.0, 1.0},
+    },
+};
 
 typedef struct { double x, y, w, h; } Rect;
 
@@ -73,14 +190,20 @@ typedef enum {
     KIND_KAOMOJI  = 1,
     KIND_SYMBOL   = 2,
     KIND_NERDFONT = 3,
-    KIND_TIME     = 4
+    KIND_TIME     = 4,
+    KIND_PHRASE   = 5
 } ItemKind;
 
 typedef struct {
     ItemKind kind;
-    char text[96];
+    char text[256];
     char desc[128];
 } RecentItem;
+
+typedef struct {
+    char text[256];
+    char desc[128];
+} PhraseItem;
 
 typedef enum {
     TAB_RECENT   = 0,
@@ -88,15 +211,21 @@ typedef enum {
     TAB_KAOMOJI  = 2,
     TAB_SYMBOLS  = 3,
     TAB_NERDFONT = 4,
-    TAB_TIME     = 5,
-    TAB_COUNT    = 6
+    TAB_PHRASES  = 5,
+    TAB_TIME     = 6,
+    TAB_COUNT    = 7
 } MainTab;
 
 static const char *MAIN_TAB_NAMES[TAB_COUNT] = {
-    "最近", "Emoji", "颜文字", "符号", "Nerd", "时间"
+    "最近", "Emoji", "颜文字", "符号", "Nerd", "短语", "时间"
 };
 
 typedef struct {
+    Theme theme;
+    char ui_font[160];
+    char emoji_font[96];
+    char nerd_font[128];
+
     MainTab tab;
     int sub_idx[TAB_COUNT];
     int scroll_y;
@@ -120,6 +249,9 @@ typedef struct {
 
     RecentItem recents[MAX_RECENT];
     int recent_count;
+
+    PhraseItem phrases[MAX_PHRASES];
+    int phrase_count;
 
     /* Dragging */
     bool dragging;
@@ -157,6 +289,161 @@ static void set_color(cairo_t *cr, Color c) {
     cairo_set_source_rgba(cr, c.r, c.g, c.b, c.a);
 }
 
+static bool parse_hex_color(const char *str, Color *out) {
+    if (!str) return false;
+    while (*str == ' ' || *str == '\t') str++;
+    if (*str == '#') str++;
+    size_t len = strlen(str);
+    while (len > 0 && isspace((unsigned char)str[len - 1])) len--;
+    if (len != 6 && len != 8) return false;
+    unsigned int val = 0;
+    for (size_t i = 0; i < len; i++) {
+        char c = str[i];
+        unsigned int d;
+        if (c >= '0' && c <= '9') d = (unsigned int)(c - '0');
+        else if (c >= 'a' && c <= 'f') d = (unsigned int)(c - 'a' + 10);
+        else if (c >= 'A' && c <= 'F') d = (unsigned int)(c - 'A' + 10);
+        else return false;
+        val = (val << 4) | d;
+    }
+    if (len == 6) {
+        out->r = ((val >> 16) & 0xff) / 255.0;
+        out->g = ((val >> 8) & 0xff) / 255.0;
+        out->b = (val & 0xff) / 255.0;
+        out->a = 1.0;
+    } else {
+        out->r = ((val >> 24) & 0xff) / 255.0;
+        out->g = ((val >> 16) & 0xff) / 255.0;
+        out->b = ((val >> 8) & 0xff) / 255.0;
+        out->a = (val & 0xff) / 255.0;
+    }
+    return true;
+}
+
+static bool apply_theme_preset(AppState *st, const char *name) {
+    if (!name || !name[0]) return false;
+    int n = (int)(sizeof(THEME_PRESETS) / sizeof(THEME_PRESETS[0]));
+    for (int i = 0; i < n; i++) {
+        if (strcasecmp(THEME_PRESETS[i].name, name) == 0) {
+            st->theme = THEME_PRESETS[i];
+            return true;
+        }
+    }
+    return false;
+}
+
+static MainTab parse_tab_name(const char *s, MainTab fallback) {
+    if (!s || !s[0]) return fallback;
+    if (strcasecmp(s, "recent") == 0 || strcmp(s, "0") == 0) return TAB_RECENT;
+    if (strcasecmp(s, "emoji") == 0 || strcmp(s, "1") == 0) return TAB_EMOJI;
+    if (strcasecmp(s, "kaomoji") == 0 || strcmp(s, "2") == 0) return TAB_KAOMOJI;
+    if (strcasecmp(s, "symbols") == 0 || strcmp(s, "3") == 0) return TAB_SYMBOLS;
+    if (strcasecmp(s, "nerdfont") == 0 || strcasecmp(s, "nerd") == 0 || strcmp(s, "4") == 0) return TAB_NERDFONT;
+    if (strcasecmp(s, "phrases") == 0 || strcasecmp(s, "phrase") == 0 || strcmp(s, "5") == 0) return TAB_PHRASES;
+    if (strcasecmp(s, "time") == 0 || strcmp(s, "6") == 0) return TAB_TIME;
+    return fallback;
+}
+
+static char *trim_ws(char *s) {
+    while (*s && isspace((unsigned char)*s)) s++;
+    size_t len = strlen(s);
+    while (len > 0 && isspace((unsigned char)s[len - 1])) s[--len] = '\0';
+    return s;
+}
+
+/* ==================== Config & Custom Phrases ==================== */
+
+static void load_config(AppState *st) {
+    const char *home = getenv("HOME");
+    if (!home || !home[0]) return;
+    char path[512];
+    snprintf(path, sizeof(path), "%s/.config/mint-toolbox/config.ini", home);
+    FILE *fp = fopen(path, "r");
+    if (!fp) return;
+
+    char line[512];
+    while (fgets(line, sizeof(line), fp)) {
+        char *s = trim_ws(line);
+        if (!s[0] || s[0] == '#' || s[0] == ';' || s[0] == '[') continue;
+        char *eq = strchr(s, '=');
+        if (!eq) continue;
+        *eq++ = '\0';
+        char *k = trim_ws(s);
+        char *v = trim_ws(eq);
+
+        if (strcasecmp(k, "theme") == 0) {
+            apply_theme_preset(st, v);
+        } else if (strcasecmp(k, "default_tab") == 0) {
+            st->tab = parse_tab_name(v, st->tab);
+        } else if (strcasecmp(k, "font") == 0 && v[0]) {
+            snprintf(st->ui_font, sizeof(st->ui_font), "%s", v);
+        } else if (strcasecmp(k, "emoji_font") == 0 && v[0]) {
+            snprintf(st->emoji_font, sizeof(st->emoji_font), "%s", v);
+        } else if (strcasecmp(k, "nerd_font") == 0 && v[0]) {
+            snprintf(st->nerd_font, sizeof(st->nerd_font), "%s", v);
+        } else if (strcasecmp(k, "bg") == 0) {
+            parse_hex_color(v, &st->theme.bg);
+        } else if (strcasecmp(k, "header_bg") == 0) {
+            parse_hex_color(v, &st->theme.header_bg);
+        } else if (strcasecmp(k, "footer_bg") == 0) {
+            parse_hex_color(v, &st->theme.footer_bg);
+        } else if (strcasecmp(k, "border") == 0) {
+            parse_hex_color(v, &st->theme.border);
+        } else if (strcasecmp(k, "divider") == 0) {
+            parse_hex_color(v, &st->theme.divider);
+        } else if (strcasecmp(k, "accent") == 0) {
+            if (parse_hex_color(v, &st->theme.accent)) {
+                st->theme.accent_soft = st->theme.accent;
+                st->theme.accent_soft.a = 0.18;
+            }
+        } else if (strcasecmp(k, "accent_text") == 0) {
+            parse_hex_color(v, &st->theme.accent_text);
+        } else if (strcasecmp(k, "tile_bg") == 0) {
+            parse_hex_color(v, &st->theme.tile_bg);
+        } else if (strcasecmp(k, "tile_hover") == 0) {
+            parse_hex_color(v, &st->theme.tile_hover);
+        } else if (strcasecmp(k, "text") == 0) {
+            parse_hex_color(v, &st->theme.text);
+        } else if (strcasecmp(k, "text_sub") == 0) {
+            parse_hex_color(v, &st->theme.text_sub);
+        } else if (strcasecmp(k, "text_muted") == 0) {
+            parse_hex_color(v, &st->theme.text_muted);
+        }
+    }
+    fclose(fp);
+}
+
+static void load_phrases(AppState *st) {
+    st->phrase_count = 0;
+    const char *home = getenv("HOME");
+    if (!home || !home[0]) return;
+    char path[512];
+    snprintf(path, sizeof(path), "%s/.config/mint-toolbox/phrases.tsv", home);
+    FILE *fp = fopen(path, "r");
+    if (!fp) return;
+
+    char line[512];
+    while (st->phrase_count < MAX_PHRASES && fgets(line, sizeof(line), fp)) {
+        size_t len = strlen(line);
+        while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) line[--len] = '\0';
+        char *s = line;
+        while (*s == ' ') s++;
+        if (!s[0] || s[0] == '#') continue;
+
+        char *tab = strchr(s, '\t');
+        PhraseItem *pi = &st->phrases[st->phrase_count++];
+        if (tab) {
+            *tab++ = '\0';
+            snprintf(pi->text, sizeof(pi->text), "%s", s);
+            snprintf(pi->desc, sizeof(pi->desc), "%s", tab);
+        } else {
+            snprintf(pi->text, sizeof(pi->text), "%s", s);
+            snprintf(pi->desc, sizeof(pi->desc), "常用短语");
+        }
+    }
+    fclose(fp);
+}
+
 /* ==================== Recent History Persistence ==================== */
 
 static void get_recent_path(char *buf, size_t sz) {
@@ -183,7 +470,7 @@ static void load_recents(AppState *st) {
     get_recent_path(path, sizeof(path));
     FILE *fp = fopen(path, "r");
     if (!fp) return;
-    char line[320];
+    char line[512];
     while (st->recent_count < MAX_RECENT && fgets(line, sizeof(line), fp)) {
         size_t len = strlen(line);
         while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) line[--len] = '\0';
@@ -194,7 +481,7 @@ static void load_recents(AppState *st) {
         if (!t2) continue;
         *t2++ = '\0';
         int k = atoi(line);
-        if (k < KIND_EMOJI || k > KIND_TIME) k = KIND_SYMBOL;
+        if (k < KIND_EMOJI || k > KIND_PHRASE) k = KIND_SYMBOL;
         if (!t1[0]) continue;
         RecentItem *ri = &st->recents[st->recent_count++];
         ri->kind = (ItemKind)k;
@@ -225,7 +512,6 @@ static void add_recent(AppState *st, ItemKind kind, const char *text, const char
     snprintf(item.text, sizeof(item.text), "%s", text);
     snprintf(item.desc, sizeof(item.desc), "%s", desc ? desc : "");
 
-    /* Remove duplicate if already present */
     int found = -1;
     for (int i = 0; i < st->recent_count; i++) {
         if (strcmp(st->recents[i].text, item.text) == 0) {
@@ -336,9 +622,9 @@ static const SubCategory *get_sub_categories(MainTab tab, int *count_out) {
 }
 
 static void get_grid_metrics(MainTab tab, int *cols, int *cell_w, int *cell_h, int *gap) {
-    int usable_w = WIN_W - PAD_X * 2 - 8; /* reserve 8px for scrollbar */
+    int usable_w = WIN_W - PAD_X * 2 - 8;
     if (tab == TAB_EMOJI || tab == TAB_SYMBOLS || tab == TAB_NERDFONT) {
-        *cols = 9;
+        *cols = 10;
         *gap = 6;
         *cell_w = (usable_w - (*cols - 1) * (*gap)) / (*cols);
         *cell_h = 44;
@@ -353,6 +639,7 @@ static void get_grid_metrics(MainTab tab, int *cols, int *cell_w, int *cell_h, i
         *cell_w = (usable_w - (*cols - 1) * (*gap)) / (*cols);
         *cell_h = 40;
     } else {
+        /* TAB_TIME and TAB_PHRASES */
         *cols = 2;
         *gap = 8;
         *cell_w = (usable_w - (*cols - 1) * (*gap)) / (*cols);
@@ -362,6 +649,7 @@ static void get_grid_metrics(MainTab tab, int *cols, int *cell_w, int *cell_h, i
 
 static int get_current_item_count(const AppState *st) {
     if (st->tab == TAB_RECENT) return st->recent_count;
+    if (st->tab == TAB_PHRASES) return st->phrase_count;
     if (st->tab == TAB_TIME) return st->time_count;
     int sc = 0;
     const SubCategory *cats = get_sub_categories(st->tab, &sc);
@@ -377,6 +665,12 @@ static const char *get_item_info(const AppState *st, int i, const char **desc_ou
         if (desc_out) *desc_out = st->recents[i].desc;
         if (kind_out) *kind_out = st->recents[i].kind;
         return st->recents[i].text;
+    }
+    if (st->tab == TAB_PHRASES) {
+        if (i < 0 || i >= st->phrase_count) return NULL;
+        if (desc_out) *desc_out = st->phrases[i].desc;
+        if (kind_out) *kind_out = KIND_PHRASE;
+        return st->phrases[i].text;
     }
     if (st->tab == TAB_TIME) {
         if (i < 0 || i >= st->time_count) return NULL;
@@ -401,34 +695,27 @@ static const char *get_item_info(const AppState *st, int i, const char **desc_ou
 }
 
 static void compute_layout(AppState *st) {
-    /* Close button */
     st->close_rect = (Rect){ WIN_W - 40, 7, 32, 32 };
     st->clear_rect = (Rect){ WIN_W - 64, HEADER_H + 6, 52, 24 };
 
-    /* 6 Main tabs */
     double tx = 110;
-    double tws[TAB_COUNT] = { 50, 56, 62, 50, 56, 50 };
+    double tws[TAB_COUNT] = { 48, 54, 60, 48, 52, 48, 48 };
     for (int i = 0; i < TAB_COUNT; i++) {
         st->tab_rects[i] = (Rect){ tx, 9, tws[i], 28 };
-        tx += tws[i] + 6;
+        tx += tws[i] + 5;
     }
 
-    /* Sub categories */
     int sc = 0;
     const SubCategory *cats = get_sub_categories(st->tab, &sc);
     st->sub_count = sc;
     double sx = PAD_X;
     for (int i = 0; i < sc && i < 10; i++) {
         int len = (int)strlen(cats[i].name);
-        double sw = (len <= 6) ? 54 : (len <= 9 ? 66 : 78);
-        if (st->tab == TAB_EMOJI) {
-            sw = (len <= 6) ? 55 : 68;
-        }
+        double sw = (len <= 6) ? 58 : (len <= 9 ? 70 : 82);
         st->sub_rects[i] = (Rect){ sx, HEADER_H + 6, sw, 24 };
         sx += sw + 6;
     }
 
-    /* Scroll limits */
     int count = get_current_item_count(st);
     int cols, cw, ch, gap;
     get_grid_metrics(st->tab, &cols, &cw, &ch, &gap);
@@ -440,6 +727,10 @@ static void compute_layout(AppState *st) {
 }
 
 /* ==================== Text Drawing ==================== */
+
+static void make_font_str(char *buf, size_t sz, const char *family, const char *style_size) {
+    snprintf(buf, sz, "%s %s", family, style_size);
+}
 
 static void draw_text_centered(cairo_t *cr, const char *font_str, const char *text,
                                Rect r, Color col, bool ellipsis) {
@@ -486,6 +777,26 @@ static void draw_text_left(cairo_t *cr, const char *font_str, const char *text,
 
 static void render_ui(cairo_t *cr, AppState *st) {
     compute_layout(st);
+    const Theme *th = &st->theme;
+
+    char f_title[200], f_tab_b[200], f_tab[200], f_sub_b[200], f_sub[200];
+    char f_card_lbl[200], f_card_val[200], f_kao[200], f_sym[200];
+    char f_emoji[128], f_nerd[160], f_foot_ui[200], f_foot_em[320], f_foot_nf[320];
+
+    make_font_str(f_title,    sizeof(f_title),    st->ui_font, "Bold 10");
+    make_font_str(f_tab_b,    sizeof(f_tab_b),    st->ui_font, "Bold 9.5");
+    make_font_str(f_tab,      sizeof(f_tab),      st->ui_font, "9.5");
+    make_font_str(f_sub_b,    sizeof(f_sub_b),    st->ui_font, "Bold 8.5");
+    make_font_str(f_sub,      sizeof(f_sub),      st->ui_font, "8.5");
+    make_font_str(f_card_lbl, sizeof(f_card_lbl), st->ui_font, "8");
+    make_font_str(f_card_val, sizeof(f_card_val), st->ui_font, "Bold 9.5");
+    make_font_str(f_kao,      sizeof(f_kao),      st->ui_font, "9");
+    make_font_str(f_sym,      sizeof(f_sym),      st->ui_font, "13");
+    make_font_str(f_emoji,    sizeof(f_emoji),    st->emoji_font, "18");
+    make_font_str(f_nerd,     sizeof(f_nerd),     st->nerd_font, "16");
+    make_font_str(f_foot_ui,  sizeof(f_foot_ui),  st->ui_font, "9");
+    snprintf(f_foot_em, sizeof(f_foot_em), "%s, %s 9", st->ui_font, st->emoji_font);
+    snprintf(f_foot_nf, sizeof(f_foot_nf), "%s, %s 9.5", st->nerd_font, st->ui_font);
 
     /* Clear transparent background */
     cairo_save(cr);
@@ -493,33 +804,30 @@ static void render_ui(cairo_t *cr, AppState *st) {
     cairo_paint(cr);
     cairo_restore(cr);
 
-    /* Clip to outer rounded panel */
     double r = st->has_argb ? CORNER_R : 0.0;
     cairo_save(cr);
     rounded_rect(cr, 0.5, 0.5, WIN_W - 1.0, WIN_H - 1.0, r);
     cairo_clip(cr);
 
     /* Main panel background */
-    set_color(cr, C_BG);
+    set_color(cr, th->bg);
     cairo_paint(cr);
 
-    /* Header background */
-    set_color(cr, C_HEADER_BG);
+    /* Header */
+    set_color(cr, th->header_bg);
     cairo_rectangle(cr, 0, 0, WIN_W, HEADER_H);
     cairo_fill(cr);
-
-    /* Header bottom divider */
-    set_color(cr, C_DIVIDER);
+    set_color(cr, th->divider);
     cairo_rectangle(cr, 0, HEADER_H - 1, WIN_W, 1);
     cairo_fill(cr);
 
-    /* Brand icon (mint leaf badge) + title */
+    /* Brand mint leaf icon + title */
     rounded_rect(cr, 12, 13, 20, 20, 6);
-    set_color(cr, C_MINT);
+    set_color(cr, th->accent);
     cairo_fill(cr);
     cairo_save(cr);
     cairo_new_path(cr);
-    set_color(cr, C_MINT_DARK);
+    set_color(cr, th->accent_text);
     cairo_set_line_width(cr, 1.8);
     cairo_move_to(cr, 18, 27);
     cairo_curve_to(cr, 18, 20, 24, 18, 27, 18);
@@ -527,7 +835,7 @@ static void render_ui(cairo_t *cr, AppState *st) {
     cairo_stroke(cr);
     cairo_restore(cr);
 
-    draw_text_left(cr, "WenQuanYi Micro Hei Bold 10", "薄荷工具箱", 38, 15, 70, C_TEXT);
+    draw_text_left(cr, f_title, "薄荷工具箱", 38, 15, 70, th->text);
 
     /* Main Tabs */
     for (int i = 0; i < TAB_COUNT; i++) {
@@ -536,29 +844,29 @@ static void render_ui(cairo_t *cr, AppState *st) {
         bool hovered = (st->hover_tab == i);
         if (active) {
             rounded_rect(cr, tr.x, tr.y, tr.w, tr.h, 7);
-            set_color(cr, C_MINT);
+            set_color(cr, th->accent);
             cairo_fill(cr);
-            draw_text_centered(cr, "WenQuanYi Micro Hei Bold 9.5", MAIN_TAB_NAMES[i], tr, C_MINT_DARK, false);
+            draw_text_centered(cr, f_tab_b, MAIN_TAB_NAMES[i], tr, th->accent_text, false);
         } else {
             if (hovered) {
                 rounded_rect(cr, tr.x, tr.y, tr.w, tr.h, 7);
-                set_color(cr, C_TILE_BG);
+                set_color(cr, th->tile_bg);
                 cairo_fill(cr);
             }
-            draw_text_centered(cr, "WenQuanYi Micro Hei 9.5", MAIN_TAB_NAMES[i], tr,
-                               hovered ? C_TEXT : C_TEXT_SUB, false);
+            draw_text_centered(cr, f_tab, MAIN_TAB_NAMES[i], tr,
+                               hovered ? th->text : th->text_sub, false);
         }
     }
 
     /* Close button */
     if (st->hover_close) {
         rounded_rect(cr, st->close_rect.x, st->close_rect.y, st->close_rect.w, st->close_rect.h, 6);
-        set_color(cr, C_CLOSE_HOVER);
+        set_color(cr, th->close_hover);
         cairo_fill(cr);
     }
     cairo_save(cr);
     cairo_new_path(cr);
-    set_color(cr, st->hover_close ? C_TEXT : C_TEXT_SUB);
+    set_color(cr, st->hover_close ? (Color){1, 1, 1, 1} : th->text_sub);
     cairo_set_line_width(cr, 1.7);
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
     double cx = st->close_rect.x + st->close_rect.w / 2.0;
@@ -576,19 +884,23 @@ static void render_ui(cairo_t *cr, AppState *st) {
     if (st->tab == TAB_RECENT) {
         char info[64];
         snprintf(info, sizeof(info), "最近使用（%d）", st->recent_count);
-        draw_text_left(cr, "WenQuanYi Micro Hei 9", info, PAD_X + 2, HEADER_H + 10, 200, C_TEXT_SUB);
+        draw_text_left(cr, f_foot_ui, info, PAD_X + 2, HEADER_H + 10, 220, th->text_sub);
         if (st->recent_count > 0) {
             rounded_rect(cr, st->clear_rect.x, st->clear_rect.y, st->clear_rect.w, st->clear_rect.h, 12);
-            set_color(cr, st->hover_clear ? C_CLOSE_HOVER : C_TILE_BG);
+            set_color(cr, st->hover_clear ? th->close_hover : th->tile_bg);
             cairo_fill(cr);
-            draw_text_centered(cr, "WenQuanYi Micro Hei 8.5", "清空", st->clear_rect,
-                               st->hover_clear ? C_TEXT : C_TEXT_SUB, false);
+            draw_text_centered(cr, f_sub, "清空", st->clear_rect,
+                               st->hover_clear ? (Color){1, 1, 1, 1} : th->text_sub, false);
         }
+    } else if (st->tab == TAB_PHRASES) {
+        char info[128];
+        snprintf(info, sizeof(info), "自定义短语（%d）  ·  ~/.config/mint-toolbox/phrases.tsv", st->phrase_count);
+        draw_text_left(cr, f_sub, info, PAD_X + 2, HEADER_H + 10, WIN_W - 24, th->text_sub);
     } else if (st->tab == TAB_TIME) {
         char live_banner[192];
         snprintf(live_banner, sizeof(live_banner), "当前时间  %s",
                  st->time_count > 3 ? st->time_entries[3].value : "");
-        draw_text_left(cr, "WenQuanYi Micro Hei 9", live_banner, PAD_X + 2, HEADER_H + 10, WIN_W - 24, C_TEXT_SUB);
+        draw_text_left(cr, f_foot_ui, live_banner, PAD_X + 2, HEADER_H + 10, WIN_W - 24, th->text_sub);
     } else {
         int cur_sub = st->sub_idx[st->tab];
         for (int i = 0; i < sc && i < 10; i++) {
@@ -597,34 +909,36 @@ static void render_ui(cairo_t *cr, AppState *st) {
             bool hovered = (i == st->hover_sub);
             if (active) {
                 rounded_rect(cr, sr.x, sr.y, sr.w, sr.h, 12);
-                set_color(cr, C_MINT_SOFT);
+                set_color(cr, th->accent_soft);
                 cairo_fill_preserve(cr);
-                set_color(cr, C_MINT);
+                set_color(cr, th->accent);
                 cairo_set_line_width(cr, 1.0);
                 cairo_stroke(cr);
-                draw_text_centered(cr, "WenQuanYi Micro Hei Bold 8.5", cats[i].name, sr, C_MINT, false);
+                draw_text_centered(cr, f_sub_b, cats[i].name, sr, th->accent, false);
             } else {
                 if (hovered) {
                     rounded_rect(cr, sr.x, sr.y, sr.w, sr.h, 12);
-                    set_color(cr, C_TILE_BG);
+                    set_color(cr, th->tile_bg);
                     cairo_fill(cr);
                 }
-                draw_text_centered(cr, "WenQuanYi Micro Hei 8.5", cats[i].name, sr,
-                                   hovered ? C_TEXT : C_TEXT_MUTED, false);
+                draw_text_centered(cr, f_sub, cats[i].name, sr,
+                                   hovered ? th->text : th->text_muted, false);
             }
         }
     }
 
-    /* Grid area (clipped) */
+    /* Grid area */
     cairo_save(cr);
     cairo_rectangle(cr, 0, GRID_TOP, WIN_W, GRID_H);
     cairo_clip(cr);
 
     int count = get_current_item_count(st);
-    if (st->tab == TAB_RECENT && count == 0) {
+    if ((st->tab == TAB_RECENT || st->tab == TAB_PHRASES) && count == 0) {
         Rect empty_r = { PAD_X, GRID_TOP, WIN_W - PAD_X * 2, GRID_H };
-        draw_text_centered(cr, "WenQuanYi Micro Hei 9.5", "暂无最近记录，点选任意项目后会自动保留在这里",
-                           empty_r, C_TEXT_MUTED, false);
+        const char *msg = (st->tab == TAB_RECENT)
+            ? "暂无最近记录，点选任意项目后会自动保留在这里"
+            : "暂无自定义短语，可在 ~/.config/mint-toolbox/phrases.tsv 添加（每行：内容<Tab>说明）";
+        draw_text_centered(cr, f_tab, msg, empty_r, th->text_muted, true);
     } else {
         int cols, cw, ch, gap;
         get_grid_metrics(st->tab, &cols, &cw, &ch, &gap);
@@ -644,13 +958,13 @@ static void render_ui(cairo_t *cr, AppState *st) {
             bool flashed = (i == st->flash_item && st->flash_ticks > 0);
             rounded_rect(cr, ir.x, ir.y, ir.w, ir.h, 8);
             if (flashed) {
-                set_color(cr, C_MINT);
+                set_color(cr, th->accent);
                 cairo_fill(cr);
             } else {
-                set_color(cr, hovered ? C_TILE_HOVER : C_TILE_BG);
+                set_color(cr, hovered ? th->tile_hover : th->tile_bg);
                 cairo_fill_preserve(cr);
                 if (hovered) {
-                    set_color(cr, C_MINT);
+                    set_color(cr, th->accent);
                     cairo_set_line_width(cr, 1.4);
                     cairo_stroke(cr);
                 } else {
@@ -658,48 +972,54 @@ static void render_ui(cairo_t *cr, AppState *st) {
                 }
             }
 
-            Color tile_fg = flashed ? C_MINT_DARK : C_TEXT;
+            Color tile_fg = flashed ? th->accent_text : th->text;
             if (st->tab == TAB_TIME) {
-                draw_text_left(cr, "WenQuanYi Micro Hei 8", st->time_entries[i].label,
+                draw_text_left(cr, f_card_lbl, st->time_entries[i].label,
                                ir.x + 10, ir.y + 6, ir.w - 20,
-                               flashed ? C_MINT_DARK : (hovered ? C_MINT : C_TEXT_MUTED));
-                draw_text_left(cr, "WenQuanYi Micro Hei Bold 10", st->time_entries[i].value,
+                               flashed ? th->accent_text : (hovered ? th->accent : th->text_muted));
+                draw_text_left(cr, f_card_val, st->time_entries[i].value,
+                               ir.x + 10, ir.y + 22, ir.w - 20, tile_fg);
+            } else if (st->tab == TAB_PHRASES) {
+                draw_text_left(cr, f_card_lbl, st->phrases[i].desc,
+                               ir.x + 10, ir.y + 6, ir.w - 20,
+                               flashed ? th->accent_text : (hovered ? th->accent : th->text_muted));
+                draw_text_left(cr, f_card_val, st->phrases[i].text,
                                ir.x + 10, ir.y + 22, ir.w - 20, tile_fg);
             } else {
                 ItemKind kind = KIND_SYMBOL;
                 const char *txt = get_item_info(st, i, NULL, &kind);
                 if (!txt) continue;
                 if (kind == KIND_EMOJI) {
-                    draw_text_centered(cr, "Noto Color Emoji 18", txt, ir, tile_fg, false);
+                    draw_text_centered(cr, f_emoji, txt, ir, tile_fg, false);
                 } else if (kind == KIND_NERDFONT) {
-                    draw_text_centered(cr, "Symbols Nerd Font Mono 16", txt, ir, tile_fg, false);
-                } else if (kind == KIND_KAOMOJI || kind == KIND_TIME) {
-                    draw_text_centered(cr, "WenQuanYi Micro Hei 9", txt, ir, tile_fg, true);
+                    draw_text_centered(cr, f_nerd, txt, ir, tile_fg, false);
+                } else if (kind == KIND_KAOMOJI || kind == KIND_TIME || kind == KIND_PHRASE) {
+                    draw_text_centered(cr, f_kao, txt, ir, tile_fg, true);
                 } else {
-                    draw_text_centered(cr, "WenQuanYi Micro Hei 13", txt, ir, tile_fg, false);
+                    draw_text_centered(cr, f_sym, txt, ir, tile_fg, false);
                 }
             }
         }
     }
 
-    /* Scrollbar if scrollable */
+    /* Scrollbar */
     if (st->max_scroll > 0) {
         double track_h = GRID_H - 8;
         double total_h = GRID_H + st->max_scroll;
         double thumb_h = fmax(24.0, track_h * (GRID_H / total_h));
         double thumb_y = GRID_TOP + 4 + (track_h - thumb_h) * ((double)st->scroll_y / st->max_scroll);
         rounded_rect(cr, WIN_W - 8, thumb_y, 4, thumb_h, 2);
-        set_color(cr, C_MINT);
+        set_color(cr, th->accent);
         cairo_fill(cr);
     }
 
     cairo_restore(cr);
 
     /* Footer bar: ONLY show hovered item's info */
-    set_color(cr, C_FOOTER_BG);
+    set_color(cr, th->footer_bg);
     cairo_rectangle(cr, 0, WIN_H - FOOTER_H, WIN_W, FOOTER_H);
     cairo_fill(cr);
-    set_color(cr, C_DIVIDER);
+    set_color(cr, th->divider);
     cairo_rectangle(cr, 0, WIN_H - FOOTER_H, WIN_W, 1);
     cairo_fill(cr);
 
@@ -707,8 +1027,8 @@ static void render_ui(cairo_t *cr, AppState *st) {
         const char *desc = NULL;
         ItemKind kind = KIND_SYMBOL;
         const char *txt = get_item_info(st, st->hover_item, &desc, &kind);
-        char hint[256] = {0};
-        if (kind == KIND_TIME && txt && desc) {
+        char hint[384] = {0};
+        if ((kind == KIND_TIME || kind == KIND_PHRASE) && txt && desc) {
             snprintf(hint, sizeof(hint), "%s  ·  %s", desc, txt);
         } else if (txt && desc && desc[0]) {
             snprintf(hint, sizeof(hint), "%s  ·  %s", txt, desc);
@@ -716,10 +1036,10 @@ static void render_ui(cairo_t *cr, AppState *st) {
             snprintf(hint, sizeof(hint), "%s", txt);
         }
         if (hint[0]) {
-            const char *footer_font = "WenQuanYi Micro Hei 9";
-            if (kind == KIND_EMOJI) footer_font = "WenQuanYi Micro Hei, Noto Color Emoji 9";
-            else if (kind == KIND_NERDFONT) footer_font = "Symbols Nerd Font Mono, WenQuanYi Micro Hei 9.5";
-            draw_text_left(cr, footer_font, hint, 12, WIN_H - FOOTER_H + 7, WIN_W - 24, C_MINT);
+            const char *footer_font = f_foot_ui;
+            if (kind == KIND_EMOJI) footer_font = f_foot_em;
+            else if (kind == KIND_NERDFONT) footer_font = f_foot_nf;
+            draw_text_left(cr, footer_font, hint, 12, WIN_H - FOOTER_H + 7, WIN_W - 24, th->accent);
         }
     }
 
@@ -727,7 +1047,7 @@ static void render_ui(cairo_t *cr, AppState *st) {
 
     /* Outer border */
     rounded_rect(cr, 0.5, 0.5, WIN_W - 1.0, WIN_H - 1.0, r);
-    set_color(cr, C_BORDER);
+    set_color(cr, th->border);
     cairo_set_line_width(cr, 1.0);
     cairo_stroke(cr);
 }
@@ -786,7 +1106,7 @@ static bool find_fcitx5_anchor(Display *dpy, int *out_x, int *out_y) {
     return found;
 }
 
-/* Cached XTest handle for instant repeated commits without dlopen overhead */
+/* Cached XTest handle */
 typedef int (*XTestFakeKeyEventFn)(Display *, unsigned int, Bool, unsigned long);
 static void *g_xtst_handle = NULL;
 static XTestFakeKeyEventFn g_xtst_fake_key = NULL;
@@ -808,7 +1128,6 @@ static void fini_xtest(void) {
     }
 }
 
-/* Write selected UTF-8 text atomically and signal Rime Lua via XTest Pause key */
 static void commit_selection_and_signal(Display *dpy, const char *text) {
     FILE *fp = fopen(RESULT_TMP_FILE, "wb");
     if (!fp) return;
@@ -853,33 +1172,81 @@ static void cleanup_pid(void) {
     }
 }
 
+static void print_help(void) {
+    printf(
+        "mint-toolbox v%s - Native X11 floating toolbox for Fcitx5 + Rime\n"
+        "\n"
+        "Usage: mint-toolbox [OPTIONS]\n"
+        "  --theme <name>         Preset theme: mint-dark-green, mint-light-green,\n"
+        "                         mint-dark-blue, mint-light-blue, nord, mojave-dark\n"
+        "  --tab <name|0-6>       Initial tab: recent, emoji, kaomoji, symbols,\n"
+        "                         nerdfont, phrases, time\n"
+        "  --render-preview <png> Render offscreen preview PNG and exit\n"
+        "  --audit-glyphs         Verify all built-in items render with 0 missing glyphs\n"
+        "  --version              Show version\n"
+        "  --help                 Show this help\n"
+        "\n"
+        "Config files:\n"
+        "  ~/.config/mint-toolbox/config.ini    Theme, default tab, fonts & colors\n"
+        "  ~/.config/mint-toolbox/phrases.tsv   Custom phrases (text<Tab>description)\n"
+        "  ~/.local/share/mint-toolbox/recent.tsv  Recent items history\n",
+        APP_VERSION
+    );
+}
+
 int main(int argc, char **argv) {
     const char *preview_png = NULL;
-    int initial_tab = TAB_EMOJI;
+    const char *cli_theme = NULL;
+    const char *cli_tab = NULL;
     bool audit_glyphs = false;
 
     for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--render-preview") == 0 && i + 1 < argc) {
+        if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
+            print_help();
+            return 0;
+        } else if (strcmp(argv[i], "--version") == 0 || strcmp(argv[i], "-v") == 0) {
+            printf("mint-toolbox %s\n", APP_VERSION);
+            return 0;
+        } else if (strcmp(argv[i], "--render-preview") == 0 && i + 1 < argc) {
             preview_png = argv[++i];
+        } else if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc) {
+            cli_theme = argv[++i];
         } else if (strcmp(argv[i], "--tab") == 0 && i + 1 < argc) {
-            initial_tab = atoi(argv[++i]);
-            if (initial_tab < 0 || initial_tab >= TAB_COUNT) initial_tab = TAB_EMOJI;
+            cli_tab = argv[++i];
         } else if (strcmp(argv[i], "--audit-glyphs") == 0) {
             audit_glyphs = true;
         }
     }
+
+    AppState st;
+    memset(&st, 0, sizeof(st));
+    st.theme = THEME_PRESETS[0]; /* mint-dark-green */
+    snprintf(st.ui_font, sizeof(st.ui_font), "%s", DEFAULT_UI_FONT);
+    snprintf(st.emoji_font, sizeof(st.emoji_font), "%s", DEFAULT_EMOJI_FONT);
+    snprintf(st.nerd_font, sizeof(st.nerd_font), "%s", DEFAULT_NERD_FONT);
+    st.tab = TAB_EMOJI;
+    st.hover_tab = -1;
+    st.hover_sub = -1;
+    st.hover_item = -1;
+    st.flash_item = -1;
+    st.flash_ticks = 0;
+    st.has_argb = true;
+
+    load_config(&st);
+    if (cli_theme) apply_theme_preset(&st, cli_theme);
+    if (cli_tab) st.tab = parse_tab_name(cli_tab, st.tab);
 
     if (audit_glyphs) {
         cairo_surface_t *surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 200, 60);
         cairo_t *cr = cairo_create(surf);
         int bad = 0;
         MainTab audit_tabs[4] = { TAB_EMOJI, TAB_KAOMOJI, TAB_SYMBOLS, TAB_NERDFONT };
-        const char *fonts[4] = {
-            "Noto Color Emoji 18",
-            "WenQuanYi Micro Hei 9.5",
-            "WenQuanYi Micro Hei 13",
-            "Symbols Nerd Font Mono 16"
-        };
+        char f0[128], f1[200], f2[200], f3[160];
+        make_font_str(f0, sizeof(f0), st.emoji_font, "18");
+        make_font_str(f1, sizeof(f1), st.ui_font, "9.5");
+        make_font_str(f2, sizeof(f2), st.ui_font, "13");
+        make_font_str(f3, sizeof(f3), st.nerd_font, "16");
+        const char *fonts[4] = { f0, f1, f2, f3 };
         int total_checked = 0;
         for (int ti = 0; ti < 4; ti++) {
             int sc = 0;
@@ -909,29 +1276,26 @@ int main(int argc, char **argv) {
         return bad ? 1 : 0;
     }
 
-    AppState st;
-    memset(&st, 0, sizeof(st));
-    st.tab = (MainTab)initial_tab;
-    st.hover_tab = -1;
-    st.hover_sub = -1;
-    st.hover_item = -1;
-    st.flash_item = -1;
-    st.flash_ticks = 0;
-    st.has_argb = true;
     refresh_time_entries(&st);
     load_recents(&st);
+    load_phrases(&st);
 
-    /* Offscreen PNG preview mode for testing */
     if (preview_png) {
         if (st.tab == TAB_RECENT && st.recent_count == 0) {
-            /* Populate sample recents in memory only for preview */
-            st.recents[0] = (RecentItem){ KIND_EMOJI, "😄", "开心大笑" };
+            st.recents[0] = (RecentItem){ KIND_EMOJI, "😄", "大笑" };
             st.recents[1] = (RecentItem){ KIND_NERDFONT, "\ue73c", "Python nf-dev-python" };
             st.recents[2] = (RecentItem){ KIND_KAOMOJI, "(≧▽≦)", "超级开心" };
             st.recents[3] = (RecentItem){ KIND_NERDFONT, "\ue702", "Git nf-dev-git" };
             st.recents[4] = (RecentItem){ KIND_SYMBOL, "→", "向右箭头" };
-            st.recents[5] = (RecentItem){ KIND_EMOJI, "🚀", "火箭起飞" };
+            st.recents[5] = (RecentItem){ KIND_EMOJI, "🚀", "火箭" };
             st.recent_count = 6;
+        }
+        if (st.tab == TAB_PHRASES && st.phrase_count == 0) {
+            st.phrases[0] = (PhraseItem){ "收到，马上处理！", "工作回复" };
+            st.phrases[1] = (PhraseItem){ "LGTM, ship it! 🚀", "Code Review" };
+            st.phrases[2] = (PhraseItem){ "user@example.com", "常用邮箱" };
+            st.phrases[3] = (PhraseItem){ "git status && git diff --stat", "常用命令" };
+            st.phrase_count = 4;
         }
         st.hover_item = (get_current_item_count(&st) > 0) ? 0 : -1;
         cairo_surface_t *surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, WIN_W, WIN_H);
@@ -959,7 +1323,6 @@ int main(int argc, char **argv) {
     int scr_w = DisplayWidth(dpy, screen);
     int scr_h = DisplayHeight(dpy, screen);
 
-    /* Try 32-bit ARGB visual for true anti-aliased rounded corners */
     XVisualInfo vinfo;
     Visual *visual = DefaultVisual(dpy, screen);
     int depth = DefaultDepth(dpy, screen);
@@ -972,15 +1335,11 @@ int main(int argc, char **argv) {
         st.has_argb = true;
     }
 
-    /* Smart popup positioning */
     int ax = scr_w / 2 - WIN_W / 2;
     int ay = scr_h / 2 - WIN_H / 2;
     if (find_fcitx5_anchor(dpy, &ax, &ay)) {
-        if (ay + WIN_H + 40 > scr_h) {
-            ay = ay - WIN_H - 8;
-        } else {
-            ay = ay + 36;
-        }
+        if (ay + WIN_H + 40 > scr_h) ay = ay - WIN_H - 8;
+        else ay = ay + 36;
     } else {
         Window r_ret, c_ret;
         int rx = 0, ry = 0, wx = 0, wy = 0;
@@ -1172,7 +1531,6 @@ int main(int argc, char **argv) {
                     break;
                 }
 
-                /* Clear recents button */
                 if (st.tab == TAB_RECENT && st.recent_count > 0 && rect_contains(st.clear_rect, mx, my)) {
                     st.recent_count = 0;
                     st.hover_item = -1;
@@ -1192,6 +1550,7 @@ int main(int argc, char **argv) {
                         st.flash_item = -1;
                         st.flash_ticks = 0;
                         if (st.tab == TAB_TIME) refresh_time_entries(&st);
+                        if (st.tab == TAB_PHRASES) load_phrases(&st);
                         need_redraw = true;
                         handled = true;
                         break;
@@ -1220,7 +1579,6 @@ int main(int argc, char **argv) {
                 }
                 if (handled) continue;
 
-                /* Grid item click -> commit immediately, record in Recent, and keep panel open */
                 int idx = hit_test_item(&st, mx, my);
                 if (idx >= 0) {
                     if (st.tab == TAB_TIME) refresh_time_entries(&st);
@@ -1228,12 +1586,11 @@ int main(int argc, char **argv) {
                     ItemKind kind = KIND_SYMBOL;
                     const char *txt = get_item_info(&st, idx, &desc, &kind);
                     if (txt && txt[0]) {
-                        char txt_copy[96], desc_copy[128];
+                        char txt_copy[256], desc_copy[128];
                         snprintf(txt_copy, sizeof(txt_copy), "%s", txt);
                         snprintf(desc_copy, sizeof(desc_copy), "%s", desc ? desc : "");
                         commit_selection_and_signal(dpy, txt_copy);
                         add_recent(&st, kind, txt_copy, desc_copy);
-                        /* If on Recent tab, item moved to slot 0 */
                         st.flash_item = (st.tab == TAB_RECENT) ? 0 : idx;
                         st.flash_ticks = 3;
                         need_redraw = true;

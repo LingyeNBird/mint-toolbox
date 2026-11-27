@@ -1,0 +1,9 @@
+# mint-toolbox 自定义短语示例
+# 复制到 ~/.config/mint-toolbox/phrases.tsv 即可在「短语」标签页中点选上屏
+# 格式：上屏内容<Tab>简短说明（不写 Tab 则整行直接作为短语）
+
+收到，马上处理！	工作回复
+LGTM, ship it! 🚀	Code Review
+感谢反馈，我排查一下。	技术支持
+user@example.com	常用邮箱
+git status && git diff --stat	Git 快捷命令

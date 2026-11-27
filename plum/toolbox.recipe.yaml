@@ -1,0 +1,10 @@
+# encoding: utf-8
+---
+recipe:
+  Rx: plum/toolbox
+  args:
+  description: >-
+    通过 Rime 东风破 (plum) 一键安装 mint-toolbox 的 Lua 桥接脚本
+install_files: >-
+  lua/mint_toolbox_processor.lua
+  lua/mint_toolbox_translator.lua

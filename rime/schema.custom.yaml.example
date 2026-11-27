@@ -1,0 +1,15 @@
+# encoding: utf-8
+# 将以下片段合并到你正在使用的 Rime 方案自定义补丁文件中，例如：
+#   - 薄荷拼音 (oh-my-rime): rime_mint.custom.yaml
+#   - 雾凇拼音 (rime-ice):   rime_ice.custom.yaml
+#   - 万象拼音 (wanxiang):   wanxiang.custom.yaml
+
+patch:
+  # 挂载薄荷工具箱 Lua 处理器与翻译器
+  "engine/processors/@before 0": lua_processor@*mint_toolbox_processor
+  "engine/translators/@before 0": lua_translator@*mint_toolbox_translator
+
+  # 可选个性化参数（以下均为默认值，按需取消注释修改）
+  # "mint_toolbox/trigger": "/"
+  # "mint_toolbox/label": "🧰 打开薄荷工具箱"
+  # "mint_toolbox/bin": "/usr/local/bin/mint-toolbox"
