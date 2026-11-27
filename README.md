@@ -1,91 +1,86 @@
+<div align="center">
+
 # Mint Toolbox（薄荷工具箱）
 
-<p align="center">
-  <img src="assets/hero-showcase.png" width="100%" alt="Mint Toolbox Showcase" />
+为 Linux **Fcitx5 + Rime** 打造的轻量级原生 X11 悬浮工具箱<br/>
+支持薄荷（oh-my-rime）、雾凇（rime-ice）、万象等任意 Rime 方案
+
+<p>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-1cc883?style=flat-square" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/Language-Pure%20C11-2a302e?style=flat-square" alt="Pure C11" />
+  <img src="https://img.shields.io/badge/IME-Fcitx5%20%2B%20Rime-2a302e?style=flat-square" alt="Fcitx5 + Rime" />
+  <img src="https://img.shields.io/badge/Platform-Linux%20X11%20%2F%20WSLg-2a302e?style=flat-square" alt="Linux X11 / WSLg" />
 </p>
 
-一个为 Linux **Fcitx5 + Rime**（薄荷、雾凇、万象等任意方案通用）打造的轻量级原生 X11 浮窗工具箱。
-
-在不改变 Fcitx5 极简架构的前提下，通过 **Rime Lua 桥接** 实现接近搜狗 / 微信输入法的可视化点选体验：**1,600+ 彩色 Emoji、常用颜文字、特殊符号、Nerd Font 图标、自定义短语、实时日期时间**，以及**最近使用记录**。
-
-<p align="center">
-  <img src="assets/preview-emoji.png" width="48%" alt="Emoji 深色碧月青预览" />
-  <img src="assets/preview-light.png" width="48%" alt="Emoji 浅色碧皓青预览" />
-</p>
-<p align="center">
-  <img src="assets/preview-search.png" width="48%" alt="跨分类中英文实时检索预览" />
-  <img src="assets/preview-modal.png" width="48%" alt="独立新建短语弹窗预览" />
-</p>
-<p align="center">
-  <img src="assets/preview-nerdfont.png" width="48%" alt="Nerd Font 图标预览" />
-  <img src="assets/preview-phrases.png" width="48%" alt="自定义短语管理预览" />
+<p>
+  <a href="#功能预览">功能预览</a> ·
+  <a href="#快速安装">快速安装</a> ·
+  <a href="#内置分类">内置分类</a> ·
+  <a href="#个性化配置">个性化配置</a> ·
+  <a href="#开发与自检">开发与自检</a>
 </p>
 
-## 核心特性
+<img src="assets/hero-showcase.png" width="100%" alt="Mint Toolbox Showcase" />
 
-- **极简原生，零重型依赖**：纯 C + X11 / Cairo / Pango 编写，无 Electron / Python 运行时依赖，约 220 KB 单文件、毫秒级弹出；采用 32-bit ARGB 透明通道绘制柔和悬浮阴影、纯平克制表面、下划线导航与无框高密度网格。
-- **不抢焦点，支持连续点选**：采用与 `Fcitx5 Input Window` 一致的 `override_redirect` 浮窗机制，自动贴近候选框/光标弹出；点击项目立即上屏并保持窗口打开方便连点，点窗外、点 `×`、右键、按 `Esc` 或直接继续打字均自动关闭。
-- **Rime 代理输入（独立跨分类检索 & 独立新建短语弹窗）**：
-  - 点击顶栏搜索框，直接利用你的 Rime 输入法输入中文或英文实时检索全部分类；
-  - 点击「短语」页「`+ 添加`」弹出独立的**双栏磨砂新建短语弹窗**（短语内容 + 备注说明，支持鼠标点选或 `Tab` 键切换栏位、`Enter` 保存），与搜索栏完全解耦、全程不抢宿主焦点、不向宿主输入框泄漏字符。
-- **零剪贴板依赖（WSLg 友好）**：点选内容后通过原子临时文件 + XTest 信号键触发 Rime Lua 的 `engine:commit_text()` **直接原生上屏**，不污染用户剪贴板，彻底规避 WSLg Weston 剪贴板死锁问题。
-- **七大功能标签页**：
-  - **最近**：自动持久化最近使用的 48 项（`~/.local/share/mint-toolbox/recent.tsv`），支持一键清空。
-  - **Emoji**：收录 **1,619** 个 Unicode CLDR 官方中文命名 Emoji（常用 / 表情 / 人物 / 动植物 / 美食 / 出行 / 活动 / 物品）。
-  - **颜文字**：开心 / 卖萌 / 无语 / 加油 / 委屈 5 大分类。
-  - **符号**：常用 / 箭头 / 数学 / 序号 / 括号装饰 5 大分类。
-  - **Nerd**：收录 **192** 个 Nerd Font v3 图标（常用 / 开发 / Git终端 / 文件媒体 / 分隔箭头 / 天气生活）。
-  - **短语**：读取 `~/.config/mint-toolbox/phrases.tsv` 自定义常用短语与模板。
-  - **时间**：12 种实时刷新的日期、时间、星期、ISO 8601 与时间戳格式。
-- **内置 6 套主题 + 全配色自定义**：内置 `mint-dark-green`（碧月青）、`mint-light-green`（碧皓青）、`mint-dark-blue`（黑水鸭）、`mint-light-blue`（蓝水鸭）、`nord`、`mojave-dark`，并支持在 `config.ini` 中覆写任意颜色与字体。
-- **附赠配套 Fcitx5 皮肤**：`themes/fcitx5-mint-dark-green/` 提供同款碧月青 Fcitx5 ClassicUI 主题。
+</div>
 
-## 运行环境要求
+---
 
-- **显示环境**：X11 或 XWayland（包括 **WSLg**；暂不支持纯 Wayland 无 XWayland 环境）
-- **输入法**：Fcitx5 + `fcitx5-rime` + `librime-plugin-lua`
-- **编译与运行依赖**：
-  - **Debian / Ubuntu**：
-    ```bash
-    sudo apt install gcc make pkg-config libx11-dev libcairo2-dev libpango1.0-dev libxtst6 fonts-noto-color-emoji
-    ```
-  - **Arch Linux**：
-    ```bash
-    sudo pacman -S gcc make pkgconf libx11 cairo pango libxtst noto-fonts-emoji ttf-nerd-fonts-symbols-mono
-    ```
-  - **Fedora**：
-    ```bash
-    sudo dnf install gcc make pkgconfig libX11-devel cairo-devel pango-devel libXtst google-noto-emoji-color-fonts
-    ```
-  - **Nerd Font 图标字体（推荐）**：如发行版源未提供，可从 [Nerd Fonts Releases](https://github.com/ryanoasis/nerd-fonts/releases) 下载 `NerdFontsSymbolsOnly.tar.xz` 解压到 `~/.local/share/fonts/` 并执行 `fc-cache -f`。
+在不改变 Fcitx5 极简架构的前提下，Mint Toolbox 通过 **Rime Lua 桥接** 补齐了可视化点选能力：敲下 **`/`** 即可在光标附近唤起纯 C 原生浮窗，直接点选 **1,619 个 CLDR 彩色 Emoji、颜文字、符号、192 个 Nerd Font v3 图标、自定义短语与实时时间**，全程不抢宿主焦点、不占用系统剪贴板。
+
+## 功能预览
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="assets/preview-search.png" width="100%" alt="跨分类中英文实时检索" /><br/>
+      <strong>跨分类中英文实时检索</strong><br/>
+      通过 Rime 代理输入，直接在面板顶部用中文或英文实时检索全部分类，不向宿主应用泄漏字符。
+    </td>
+    <td width="50%" valign="top">
+      <img src="assets/preview-modal.png" width="100%" alt="独立新建短语弹窗" /><br/>
+      <strong>自定义短语与独立新建弹窗</strong><br/>
+      单列列表展示常用短语与备注，支持面板内悬停删除，点击「+ 添加」呼出独立双栏弹窗即时保存。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="assets/preview-nerdfont.png" width="100%" alt="Nerd Font v3 图标" /><br/>
+      <strong>192 个 Nerd Font v3 图标</strong><br/>
+      涵盖开发语言、Git 终端、文件媒体与分隔符，全量 2,032 项内置字符通过 Pango 零缺字校验。
+    </td>
+    <td width="50%" valign="top">
+      <img src="assets/preview-light.png" width="100%" alt="6 套内置深浅主题" /><br/>
+      <strong>6 套内置深浅主题与自由配色</strong><br/>
+      内置碧月青、碧皓青、黑水鸭、蓝水鸭、Nord、Mojave Dark，并附赠同款 Fcitx5 碧月青皮肤。
+    </td>
+  </tr>
+</table>
+
+### 架构亮点
+
+- **纯 C 原生，约 250 KB**：基于 X11 / Cairo / Pango 直接渲染，无 Electron / Python 运行时依赖，毫秒级弹出。
+- **不抢焦点，支持连续点选**：采用与 Fcitx5 候选窗一致的 `override_redirect` 浮窗，点击项目立即上屏且保持窗口打开方便连点；点窗外、右键、按 `Esc` 或继续正常打字自动收起。
+- **零剪贴板依赖（WSLg 友好）**：通过原子临时文件与 XTest 信号键触发 Rime Lua `engine:commit_text()` 直接上屏，不污染剪贴板，规避 WSLg Weston 剪贴板死锁。
 
 ## 快速安装
 
-### 方式一：一键脚本安装（推荐）
+### 1. 一键编译并安装
 
 ```bash
 git clone https://github.com/<your-username>/mint-toolbox.git
 cd mint-toolbox
 ./install.sh
-# 如需同时安装配套的 Fcitx5 碧月青皮肤：
+
+# 如需同时安装配套的 Fcitx5 碧月青 ClassicUI 皮肤：
 # ./install.sh --with-fcitx5-theme
 ```
 
-脚本会自动编译并安装 `mint-toolbox` 到 `~/.local/bin/mint-toolbox`，复制 Lua 脚本到你的 Rime 用户目录 `lua/`，并生成默认配置 `~/.config/mint-toolbox/config.ini`。
+脚本会编译并安装 `mint-toolbox` 到 `~/.local/bin/mint-toolbox`，复制 Lua 脚本至 Rime 用户目录 `lua/`，并生成默认配置 `~/.config/mint-toolbox/config.ini`。
 
-### 方式二：配合 Rime 东风破（plum）安装 Lua 脚本
+### 2. 挂载到你的 Rime 方案
 
-```bash
-# 1. 编译安装可执行文件
-make && make install
-
-# 2. 通过 plum 安装 Rime Lua 桥接脚本
-bash rime-install <your-username>/mint-toolbox:plum/toolbox
-```
-
-### 挂载到你的 Rime 输入方案
-
-将 [rime/schema.custom.yaml.example](rime/schema.custom.yaml.example) 中的配置合并到你当前使用方案的 `*.custom.yaml`（如 `rime_mint.custom.yaml` 或 `rime_ice.custom.yaml`）：
+将以下 2 行合并到当前使用方案的 `*.custom.yaml`（如 `rime_mint.custom.yaml` 或 `rime_ice.custom.yaml`，完整示例见 [rime/schema.custom.yaml.example](rime/schema.custom.yaml.example)）：
 
 ```yaml
 patch:
@@ -98,36 +93,81 @@ patch:
   # "mint_toolbox/bin": "/usr/local/bin/mint-toolbox"
 ```
 
-保存后重新部署 Rime（例如执行 `fcitx5-remote -r` 或在托盘点击重新部署），输入 **`/`** 后点击或按空格选中首位 **`🧰 打开薄荷工具箱`** 即可弹出浮窗。
+保存后重新部署 Rime（例如执行 `fcitx5-remote -r`），输入 **`/`** 选中首位 **`🧰 打开薄荷工具箱`** 即可唤起浮窗。
+
+<details>
+<summary><strong>查看系统环境与编译依赖（Debian / Ubuntu · Arch · Fedora）</strong></summary>
+
+- **运行要求**：X11 或 XWayland（含 WSLg），Fcitx5 + `fcitx5-rime` + `librime-plugin-lua`。
+
+```bash
+# Debian / Ubuntu
+sudo apt install gcc make pkg-config libx11-dev libcairo2-dev libpango1.0-dev libxtst6 fonts-noto-color-emoji
+
+# Arch Linux
+sudo pacman -S gcc make pkgconf libx11 cairo pango libxtst noto-fonts-emoji ttf-nerd-fonts-symbols-mono
+
+# Fedora
+sudo dnf install gcc make pkgconfig libX11-devel cairo-devel pango-devel libXtst google-noto-emoji-color-fonts
+```
+
+如发行版源未内置 Nerd Font，可从 [Nerd Fonts Releases](https://github.com/ryanoasis/nerd-fonts/releases) 下载 `NerdFontsSymbolsOnly.tar.xz` 解压至 `~/.local/share/fonts/` 并执行 `fc-cache -f`。
+
+</details>
+
+<details>
+<summary><strong>方式二：通过 Rime 东风破（plum）安装 Lua 脚本</strong></summary>
+
+```bash
+# 1. 编译安装可执行文件
+make && make install
+
+# 2. 通过 plum 安装 Rime Lua 桥接脚本
+bash rime-install <your-username>/mint-toolbox:plum/toolbox
+```
+
+</details>
+
+## 内置分类
+
+| 标签页 | 收录内容 | 说明 / 存储路径 |
+| :--- | :--- | :--- |
+| **最近** | 最近使用过的 48 项 | 自动持久化至 `~/.local/share/mint-toolbox/recent.tsv`，支持一键清空 |
+| **Emoji** | **1,619** 个 Unicode CLDR 中文命名 Emoji | 常用 / 表情 / 人物 / 动植物 / 美食 / 出行 / 活动 / 物品 |
+| **颜文字** | 5 大情绪分组 | 开心 / 卖萌 / 无语 / 加油 / 委屈 |
+| **符号** | 5 大常用分组 | 常用 / 箭头 / 数学 / 序号 / 括号装饰 |
+| **Nerd** | **192** 个 Nerd Font v3 图标 | 常用 / 开发 / Git终端 / 文件媒体 / 分隔箭头 / 天气生活 |
+| **短语** | 自定义模板与常用回复 | 读取 `~/.config/mint-toolbox/phrases.tsv`，支持面板内直接增删 |
+| **时间** | 12 种实时日期与时间格式 | 年月日、星期、ISO 8601、Unix 时间戳等，每次打开自动刷新 |
 
 ## 个性化配置
 
-### 1. 自定义皮肤与默认标签页
+### 主题与配色
 
-编辑 `~/.config/mint-toolbox/config.ini`（完整示例见 [examples/config.ini](examples/config.ini)）：
+编辑 `~/.config/mint-toolbox/config.ini`（完整字段见 [examples/config.ini](examples/config.ini)）：
 
 ```ini
-# 预设：mint-dark-green | mint-light-green | mint-dark-blue | mint-light-blue | nord | mojave-dark
 theme=mint-dark-green
 default_tab=emoji
 
-# 也可只覆盖局部颜色（#RRGGBB 或 #RRGGBBAA）
-# bg=#2f3132
+# 支持单独覆写任意颜色（#RRGGBB 或 #RRGGBBAA）
+# bg=#1e2221
 # accent=#1cc883
 ```
 
-也可以通过命令行临时预览不同主题：
+| 预设名 | 风格 | 命令行快速预览 |
+| :--- | :--- | :--- |
+| `mint-dark-green` | 碧月青（默认深色） | `mint-toolbox --theme mint-dark-green` |
+| `mint-light-green` | 碧皓青（浅色） | `mint-toolbox --theme mint-light-green` |
+| `mint-dark-blue` | 黑水鸭（深青蓝） | `mint-toolbox --theme mint-dark-blue` |
+| `mint-light-blue` | 蓝水鸭（浅晴蓝） | `mint-toolbox --theme mint-light-blue` |
+| `nord` | 远山（浅灰蓝） | `mint-toolbox --theme nord` |
+| `mojave-dark` | 沙漠夜（深暖灰） | `mint-toolbox --theme mojave-dark` |
 
-```bash
-mint-toolbox --theme nord
-mint-toolbox --theme mint-light-green --tab nerdfont
-```
+### 自定义短语
 
-### 2. 自定义短语（独立弹窗新建 & 悬停删除）
-
-- **独立弹窗新建**：切到「短语」页点击 **`+ 添加`**，打开磨砂双栏弹窗——先填写「短语内容（必填）」，按 **`Tab`** 或点击切至「备注说明（可选）」，按 **`Enter`** 或点击 **`保存短语`** 即可立即生效。
-- **面板内删除**：鼠标悬停在短语卡片上，点击右上角 **`×`** 即可删除。
-- **批量编辑**：点击「短语」页右上角 **`编辑文件`**，或直接编辑 `~/.config/mint-toolbox/phrases.tsv`（示例见 [examples/phrases.tsv](examples/phrases.tsv)），每行格式为 `上屏内容<Tab>说明`：
+- **面板内管理**：切到「短语」页点击 **`+ 添加`** 填写短语内容与备注；悬停在任意短语行上点击右侧 **`×`** 即可删除。
+- **批量编辑**：点击右上角 **`编辑文件`** 或直接修改 `~/.config/mint-toolbox/phrases.tsv`（每行格式为 `上屏内容<Tab>备注说明`，示例见 [examples/phrases.tsv](examples/phrases.tsv)）：
 
 ```tsv
 收到，马上处理！	工作回复
@@ -135,20 +175,18 @@ LGTM, ship it! 🚀	Code Review
 git status && git diff --stat	Git 快捷命令
 ```
 
-切换至「短语」标签页即可实时加载并点选上屏，无需重新编译。
-
-### 3. 开发与自检命令
+## 开发与自检
 
 ```bash
 make          # 编译二进制
-make audit    # 校验全量 2,000+ 项在当前系统字体下是否 0 缺字
-make preview  # 离线渲染各标签页展示图至 assets/
-make hero     # 渲染 README 顶部高清合成展示大图 assets/hero-showcase.png
+make audit    # 校验全量 2,032 项内置字符在当前系统字体下是否 0 缺字
+make preview  # 离线渲染各标签页预览图至 assets/
+make hero     # 渲染 README 顶部展示大图 assets/hero-showcase.png
 make install  # 安装到 ~/.local/bin/mint-toolbox（支持 PREFIX=/usr/local）
 ```
 
 ## 开源协议与致谢
 
-- 本项目源码采用 **[MIT License](LICENSE)** 开源。
+- 源码采用 **[MIT License](LICENSE)** 开源。
 - 内置 Emoji 数据由 [scripts/gen_emoji.py](scripts/gen_emoji.py) 基于 [Unicode Emoji Data & CLDR](https://github.com/unicode-org/cldr) 生成（[Unicode License v3](https://www.unicode.org/license.txt)）。
 - 图标编码兼容 [Nerd Fonts](https://www.nerdfonts.com/) v3，配色灵感参考 [Mintimate/oh-my-rime](https://github.com/Mintimate/oh-my-rime)。
