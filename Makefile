@@ -9,7 +9,7 @@ TARGET  := mint-toolbox
 SRCS    := src/main.c
 HEADERS := src/items.h src/emoji_data.h src/nerdfont_data.h
 
-.PHONY: all install uninstall clean preview audit
+.PHONY: all install uninstall clean preview hero audit
 
 all: $(TARGET)
 
@@ -32,7 +32,14 @@ preview: $(TARGET)
 	./$(TARGET) --tab nerdfont --render-preview assets/preview-nerdfont.png
 	./$(TARGET) --tab recent   --render-preview assets/preview-recent.png
 	./$(TARGET) --tab phrases  --render-preview assets/preview-phrases.png
+	./$(TARGET) --tab phrases  --preview-modal --render-preview assets/preview-modal.png
+	./$(TARGET) --search "火箭" --render-preview assets/preview-search.png
 	./$(TARGET) --tab emoji --theme mint-light-green --render-preview assets/preview-light.png
+
+hero: preview
+	$(CC) -O2 -Wall -Wextra -std=c11 $(shell pkg-config --cflags cairo pangocairo) scripts/gen_hero.c -o /tmp/mint-gen-hero $(shell pkg-config --libs cairo pangocairo) -lm
+	/tmp/mint-gen-hero
+	rm -f /tmp/mint-gen-hero
 
 clean:
 	rm -f $(TARGET)

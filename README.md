@@ -1,12 +1,20 @@
 # Mint Toolbox（薄荷工具箱）
 
+<p align="center">
+  <img src="assets/hero-showcase.png" width="100%" alt="Mint Toolbox Showcase" />
+</p>
+
 一个为 Linux **Fcitx5 + Rime**（薄荷、雾凇、万象等任意方案通用）打造的轻量级原生 X11 浮窗工具箱。
 
 在不改变 Fcitx5 极简架构的前提下，通过 **Rime Lua 桥接** 实现接近搜狗 / 微信输入法的可视化点选体验：**1,600+ 彩色 Emoji、常用颜文字、特殊符号、Nerd Font 图标、自定义短语、实时日期时间**，以及**最近使用记录**。
 
 <p align="center">
   <img src="assets/preview-emoji.png" width="48%" alt="Emoji 深色碧月青预览" />
+  <img src="assets/preview-light.png" width="48%" alt="Emoji 浅色碧皓青预览" />
+</p>
+<p align="center">
   <img src="assets/preview-search.png" width="48%" alt="跨分类中英文实时检索预览" />
+  <img src="assets/preview-modal.png" width="48%" alt="独立新建短语弹窗预览" />
 </p>
 <p align="center">
   <img src="assets/preview-nerdfont.png" width="48%" alt="Nerd Font 图标预览" />
@@ -15,9 +23,11 @@
 
 ## 核心特性
 
-- **极简原生，零重型依赖**：纯 C + X11 / Cairo / Pango 编写，无 Electron / Python 运行时依赖，毫秒级弹出，32-bit ARGB 抗锯齿圆角。
+- **极简原生，零重型依赖**：纯 C + X11 / Cairo / Pango 编写，无 Electron / Python 运行时依赖，约 220 KB 单文件、毫秒级弹出；采用 32-bit ARGB 透明通道绘制悬浮阴影、极光渐变表面、内凹分段胶囊导航与高光描边。
 - **不抢焦点，支持连续点选**：采用与 `Fcitx5 Input Window` 一致的 `override_redirect` 浮窗机制，自动贴近候选框/光标弹出；点击项目立即上屏并保持窗口打开方便连点，点窗外、点 `×`、右键、按 `Esc` 或直接继续打字均自动关闭。
-- **Rime 代理输入（中英文跨分类检索 & 内嵌添加短语）**：点一下顶栏搜索框或「`+ 添加`」，直接利用你的 Rime 输入法输入中文（空格/数字选词）或英文（回车/英文模式），实时检索 Emoji / 颜文字 / 符号 / Nerd Font / 短语，全程不抢宿主焦点、不向宿主输入框泄漏字符。
+- **Rime 代理输入（独立跨分类检索 & 独立新建短语弹窗）**：
+  - 点击顶栏搜索框，直接利用你的 Rime 输入法输入中文或英文实时检索全部分类；
+  - 点击「短语」页「`+ 添加`」弹出独立的**双栏磨砂新建短语弹窗**（短语内容 + 备注说明，支持鼠标点选或 `Tab` 键切换栏位、`Enter` 保存），与搜索栏完全解耦、全程不抢宿主焦点、不向宿主输入框泄漏字符。
 - **零剪贴板依赖（WSLg 友好）**：点选内容后通过原子临时文件 + XTest 信号键触发 Rime Lua 的 `engine:commit_text()` **直接原生上屏**，不污染用户剪贴板，彻底规避 WSLg Weston 剪贴板死锁问题。
 - **七大功能标签页**：
   - **最近**：自动持久化最近使用的 48 项（`~/.local/share/mint-toolbox/recent.tsv`），支持一键清空。
@@ -113,9 +123,9 @@ mint-toolbox --theme nord
 mint-toolbox --theme mint-light-green --tab nerdfont
 ```
 
-### 2. 自定义短语（支持面板内直接增删）
+### 2. 自定义短语（独立弹窗新建 & 悬停删除）
 
-- **面板内新建**：切到「短语」页点击 **`+ 添加`** → 输入短语内容（回车）→ 输入备注说明（回车保存，留空默认“常用短语”）。
+- **独立弹窗新建**：切到「短语」页点击 **`+ 添加`**，打开磨砂双栏弹窗——先填写「短语内容（必填）」，按 **`Tab`** 或点击切至「备注说明（可选）」，按 **`Enter`** 或点击 **`保存短语`** 即可立即生效。
 - **面板内删除**：鼠标悬停在短语卡片上，点击右上角 **`×`** 即可删除。
 - **批量编辑**：点击「短语」页右上角 **`编辑文件`**，或直接编辑 `~/.config/mint-toolbox/phrases.tsv`（示例见 [examples/phrases.tsv](examples/phrases.tsv)），每行格式为 `上屏内容<Tab>说明`：
 
@@ -132,7 +142,8 @@ git status && git diff --stat	Git 快捷命令
 ```bash
 make          # 编译二进制
 make audit    # 校验全量 2,000+ 项在当前系统字体下是否 0 缺字
-make preview  # 离线渲染展示图至 assets/
+make preview  # 离线渲染各标签页展示图至 assets/
+make hero     # 渲染 README 顶部高清合成展示大图 assets/hero-showcase.png
 make install  # 安装到 ~/.local/bin/mint-toolbox（支持 PREFIX=/usr/local）
 ```
 

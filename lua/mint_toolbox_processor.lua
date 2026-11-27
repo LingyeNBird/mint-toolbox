@@ -265,6 +265,10 @@ function M.func(key, env)
                 emit_event("ENTER")
                 return kAccepted
             end
+            if kc == 0xff09 then
+                emit_event("TAB")
+                return kAccepted
+            end
             if kc == 0x20 then
                 emit_event("TEXT\t ")
                 return kAccepted
